@@ -53,7 +53,7 @@
   <main class="main">
     <section class="stage-wrap">
       <div class="stage" id="stage">
-        <canvas id="room" width="160" height="176" role="img" aria-label="따뜻한 월넛 서재 방. 책상, 달력, 아이디어 보드, 벽걸이 수납장, 창문, 브라운관 TV, 곰인형이 있어요."></canvas>
+        <canvas id="room" width="160" height="176" role="img" aria-label="따뜻한 월넛 서재 방. 책상, 달력, 아이디어 보드, 벽걸이 수납장, 창문, 식단 테이블과 체중계, 브라운관 TV, 곰인형이 있어요."></canvas>
 
         <div class="hotspots" id="hotspots">
           <button class="hotspot hs-link" data-view="links" aria-label="SNS 열기">
@@ -73,6 +73,9 @@
           </button>
           <button class="hotspot hs-tv" data-view="videos" aria-label="영상 아이디어 피드 열기">
             <span class="tag">영상 <span class="badge" data-badge="videos">0</span></span>
+          </button>
+          <button class="hotspot hs-diet" data-view="diet" aria-label="식단·체중 열기">
+            <span class="tag">식단 <span class="badge" data-badge="meals">0</span></span>
           </button>
 
           <button class="bear" id="bearChair" aria-label="빈백 위 곰인형에게 말 걸기"></button>
@@ -196,6 +199,21 @@
         <rect x="10" y="1" width="1" height="2" fill="currentColor"/>
       </svg>
       <span>영상</span>
+    </button>
+    <button class="dock-btn" data-view="diet" aria-label="식단·체중">
+      <svg viewBox="0 0 16 16" width="20" height="20" shape-rendering="crispEdges" aria-hidden="true">
+        <rect x="2" y="6" width="1" height="7" fill="currentColor"/>
+        <rect x="1" y="2" width="1" height="3" fill="currentColor"/>
+        <rect x="3" y="2" width="1" height="3" fill="currentColor"/>
+        <rect x="2" y="4" width="2" height="2" fill="currentColor"/>
+        <rect x="12" y="2" width="1" height="11" fill="currentColor"/>
+        <rect x="13" y="2" width="1" height="4" fill="currentColor"/>
+        <rect x="6" y="5" width="4" height="1" fill="#D9A760"/>
+        <rect x="5" y="6" width="6" height="2" fill="#D9A760"/>
+        <rect x="6" y="8" width="4" height="1" fill="#D9A760"/>
+        <rect x="7" y="9" width="2" height="1" fill="currentColor"/>
+      </svg>
+      <span>식단</span>
     </button>
   </nav>
 
@@ -351,6 +369,132 @@
     </div>
   </section>
 
+  <!-- ============ 식단 · 체중 ============ -->
+  <section class="panel" id="panel-diet" hidden aria-labelledby="panel-diet-title">
+    <div class="panel-card">
+      <header class="panel-head">
+        <h2 id="panel-diet-title"><span class="panel-emoji" aria-hidden="true">🍽️</span>식단 · 체중</h2>
+        <button class="icon-btn close-panel" aria-label="닫기">✕</button>
+      </header>
+      <div class="panel-body">
+        <div class="chips" id="dietTabs" role="tablist">
+          <button class="chip active" data-dtab="meal" role="tab" aria-selected="true">식단 기록 <b>0</b></button>
+          <button class="chip" data-dtab="weight" role="tab" aria-selected="false">체중 기록 <b>0</b></button>
+        </div>
+
+        <!-- ---------- 식단 ---------- -->
+        <div class="diet-pane" id="dietMealPane">
+          <div class="cal-head">
+            <button class="icon-btn cal-nav" id="mealPrev" aria-label="이전 날">◀</button>
+            <div class="cal-title" id="mealDate">오늘</div>
+            <button class="icon-btn cal-nav" id="mealNext" aria-label="다음 날">▶</button>
+            <button class="pix-btn ghost tiny" id="mealToday">오늘</button>
+          </div>
+
+          <div class="menu-pick">
+            <button type="button" class="pix-btn accent pick-btn" id="pickBtn">🎲 오늘 뭐 먹지?</button>
+            <div class="pick-out" id="pickOut" hidden>
+              <span class="pick-cat" id="pickCat">해산물</span>
+              <b id="pickName">버터 새우구이</b>
+              <button type="button" class="pix-btn ghost tiny" id="pickUse">이걸로 기록</button>
+            </div>
+          </div>
+
+          <form class="diet-form" id="mealForm">
+            <div class="chips" id="mealSlots" role="group" aria-label="식사 구분">
+              <button type="button" class="chip active" data-slot="아침">아침</button>
+              <button type="button" class="chip" data-slot="점심">점심</button>
+              <button type="button" class="chip" data-slot="저녁">저녁</button>
+              <button type="button" class="chip" data-slot="간식">간식</button>
+            </div>
+            <div class="add-row">
+              <input id="mealMenu" type="text" maxlength="80" placeholder="무엇을 먹었나요? (예: 계란찜, 아보카도)" autocomplete="off">
+              <button type="submit" class="pix-btn accent">기록</button>
+            </div>
+            <input id="mealMemo" type="text" maxlength="120" placeholder="메모 (선택) — 양 · 배고픔 · 컨디션" autocomplete="off">
+            <div class="chips" id="mealTags" role="group" aria-label="식단 상태">
+              <button type="button" class="chip" data-mtag="키토">키토</button>
+              <button type="button" class="chip" data-mtag="저탄">저탄</button>
+              <button type="button" class="chip" data-mtag="일반">일반</button>
+              <button type="button" class="chip" data-mtag="외식">외식</button>
+              <button type="button" class="chip" data-mtag="단식">단식</button>
+            </div>
+          </form>
+
+          <div class="diet-section-head">
+            <h3 id="mealListTitle">이날 기록</h3>
+            <span class="diet-count" id="mealCount">0개</span>
+          </div>
+          <ul class="list meal-list" id="mealList"></ul>
+          <p class="empty" id="mealEmpty" hidden>아직 기록이 없어요. 위에서 한 끼 적어 볼까요?</p>
+
+          <details class="menu-board" id="menuBoard" open>
+            <summary><span>🥩 저탄고지 메뉴판</span><em>메뉴를 누르면 바로 기록돼요</em></summary>
+            <div class="menu-board-body">
+              <div class="chips" id="menuCats" role="group" aria-label="메뉴 분류">
+                <button type="button" class="chip active" data-mcat="전체">전체 <b>0</b></button>
+                <button type="button" class="chip" data-mcat="소고기">소고기 <b>0</b></button>
+                <button type="button" class="chip" data-mcat="돼지고기">돼지고기 <b>0</b></button>
+                <button type="button" class="chip" data-mcat="닭고기">닭고기 <b>0</b></button>
+                <button type="button" class="chip" data-mcat="해산물">해산물 <b>0</b></button>
+                <button type="button" class="chip" data-mcat="국물">국물 <b>0</b></button>
+                <button type="button" class="chip" data-mcat="달걀·치즈">달걀·치즈 <b>0</b></button>
+                <button type="button" class="chip" data-mcat="곁들임">곁들임 <b>0</b></button>
+              </div>
+              <div class="menu-grid" id="menuGrid"></div>
+              <details class="menu-manage" id="menuManage">
+                <summary>내 단골 메뉴 추가 · 정리</summary>
+                <div class="menu-manage-body">
+                  <form class="add-row add-row--wrap" id="menuAddForm">
+                    <input id="menuAddName" type="text" maxlength="40" placeholder="예: 오리 로스트" autocomplete="off">
+                    <select id="menuAddCat" aria-label="분류">
+                      <option value="소고기">소고기</option>
+                      <option value="돼지고기">돼지고기</option>
+                      <option value="닭고기">닭고기</option>
+                      <option value="해산물">해산물</option>
+                      <option value="국물">국물</option>
+                      <option value="달걀·치즈">달걀·치즈</option>
+                      <option value="곁들임">곁들임</option>
+                    </select>
+                    <button type="submit" class="pix-btn accent">추가</button>
+                  </form>
+                  <p class="menu-manage-note">직접 담은 메뉴는 이 기기에 저장되고, ⚙️ JSON 백업에도 함께 담겨요.</p>
+                  <ul class="menu-custom" id="menuCustomList"></ul>
+                  <p class="empty" id="menuCustomEmpty" hidden>아직 직접 담은 메뉴가 없어요.</p>
+                </div>
+              </details>
+            </div>
+          </details>
+        </div>
+
+        <!-- ---------- 체중 ---------- -->
+        <div class="diet-pane" id="dietWeightPane" hidden>
+          <div class="cal-head">
+            <button class="icon-btn cal-nav" id="weightPrev" aria-label="이전 날">◀</button>
+            <div class="cal-title" id="weightDate">오늘</div>
+            <button class="icon-btn cal-nav" id="weightNext" aria-label="다음 날">▶</button>
+            <button class="pix-btn ghost tiny" id="weightToday">오늘</button>
+          </div>
+          <form class="diet-form" id="weightForm">
+            <div class="add-row">
+              <input id="weightKg" type="number" inputmode="decimal" step="0.1" min="20" max="300" placeholder="체중 kg (예: 62.4)" autocomplete="off">
+              <button type="submit" class="pix-btn accent">기록</button>
+            </div>
+            <input id="weightMemo" type="text" maxlength="100" placeholder="메모 (선택) — 공복 · 식후, 컨디션" autocomplete="off">
+          </form>
+          <div class="weight-summary" id="weightSummary"></div>
+          <div class="weight-chart" id="weightChart"></div>
+          <div class="diet-section-head">
+            <h3>체중 기록</h3>
+            <span class="diet-count" id="weightCount">0개</span>
+          </div>
+          <ul class="list weight-list" id="weightList"></ul>
+          <p class="empty" id="weightEmpty" hidden>아직 체중 기록이 없어요. 오늘 아침 체중부터 적어 볼까요?</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ============ SNS 바로가기 ============ -->
   <section class="panel" id="panel-links" hidden aria-labelledby="panel-links-title">
     <div class="panel-card">
@@ -429,6 +573,75 @@
             </label>
           </div>
         </div>
+        <div class="modal-actions">
+          <button type="button" class="pix-btn ghost" data-close-modal>취소</button>
+          <button type="submit" class="pix-btn accent">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ 식단 고치기 모달 ============ -->
+  <div class="modal" id="mealModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="mealModalTitle">
+      <h2 id="mealModalTitle">식단 고치기</h2>
+      <form id="mealEditForm">
+        <label class="field">
+          <span>날짜</span>
+          <input id="editMealDate" type="date" required>
+        </label>
+        <label class="field">
+          <span>식사</span>
+          <select id="editMealSlot">
+            <option value="아침">아침</option>
+            <option value="점심">점심</option>
+            <option value="저녁">저녁</option>
+            <option value="간식">간식</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>메뉴</span>
+          <input id="editMealMenu" type="text" maxlength="80" required autocomplete="off">
+        </label>
+        <label class="field">
+          <span>메모</span>
+          <input id="editMealMemo" type="text" maxlength="120" autocomplete="off">
+        </label>
+        <div class="field">
+          <span>식단 상태</span>
+          <div class="chips" id="editMealTags" role="group" aria-label="식단 상태">
+            <button type="button" class="chip" data-etag="키토">키토</button>
+            <button type="button" class="chip" data-etag="저탄">저탄</button>
+            <button type="button" class="chip" data-etag="일반">일반</button>
+            <button type="button" class="chip" data-etag="외식">외식</button>
+            <button type="button" class="chip" data-etag="단식">단식</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pix-btn ghost" data-close-modal>취소</button>
+          <button type="submit" class="pix-btn accent">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ 체중 고치기 모달 ============ -->
+  <div class="modal" id="weightModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="weightModalTitle">
+      <h2 id="weightModalTitle">체중 고치기</h2>
+      <form id="weightEditForm">
+        <label class="field">
+          <span>날짜</span>
+          <input id="editWeightDate" type="date" required>
+        </label>
+        <label class="field">
+          <span>체중 (kg)</span>
+          <input id="editWeightKg" type="number" inputmode="decimal" step="0.1" min="20" max="300" required>
+        </label>
+        <label class="field">
+          <span>메모</span>
+          <input id="editWeightMemo" type="text" maxlength="100" autocomplete="off">
+        </label>
         <div class="modal-actions">
           <button type="button" class="pix-btn ghost" data-close-modal>취소</button>
           <button type="submit" class="pix-btn accent">저장</button>

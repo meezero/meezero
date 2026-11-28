@@ -60,6 +60,9 @@ const emptyState = () => ({
   shopping: [],
   ideas: [],
   videos: [],
+  meals: [],
+  weights: [],
+  menus: [],
   links: defaultLinks()
 });
 
@@ -81,6 +84,9 @@ function sampleState() {
     version: 1,
     seeded: true,
     links: defaultLinks(),
+    meals: [],
+    weights: [],
+    menus: [],
     todos: [
       { id: uid(), text: '미리캔버스 요소 제출하기', done: false, star: true, createdAt: Date.now() },
       { id: uid(), text: '블로그 글 임시저장 마무리', done: false, star: false, createdAt: Date.now() },
@@ -143,7 +149,7 @@ function loadState() {
     if (!raw) return sampleState();
     const parsed = JSON.parse(raw);
     const safe = emptyState();
-    for (const k of ['todos', 'events', 'shopping', 'ideas', 'videos', 'links']) {
+    for (const k of ['todos', 'events', 'shopping', 'ideas', 'videos', 'meals', 'weights', 'menus', 'links']) {
       if (Array.isArray(parsed[k])) safe[k] = parsed[k];
     }
     safe.seeded = parsed.seeded !== false;
@@ -169,12 +175,24 @@ function save() {
    공용 UI
    ========================================================= */
 let toastTimer = null;
-function showToast(msg) {
+function showToast(msg, action) {
   const el = $('#toast');
   el.textContent = msg;
+  if (action && typeof action.fn === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-act';
+    btn.textContent = action.label || '되돌리기';
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      el.classList.remove('show');
+      action.fn();
+    }, { once: true });
+    el.appendChild(btn);
+  }
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => el.classList.remove('show'), action ? 4200 : 2400);
 }
 
 function setBadge(name, value) {
@@ -194,6 +212,11 @@ function updateBadges() {
   setBadge('ideas', state.ideas.length);
   setBadge('videos', state.videos.length);
   setBadge('calendar', monthEvents);
+  setBadge('meals', state.meals.filter(m => m.date === todayStr()).length);
+  const mealTabCount = $('#dietTabs [data-dtab="meal"] b');
+  if (mealTabCount) mealTabCount.textContent = state.meals.filter(m => m.date === todayStr()).length;
+  const weightTabCount = $('#dietTabs [data-dtab="weight"] b');
+  if (weightTabCount) weightTabCount.textContent = state.weights.length;
   $$('#todoFilters .chip').forEach(chip => {
     const f = chip.dataset.filter;
     const n = f === 'all' ? state.todos.length : state.todos.filter(t => (f === 'done' ? t.done : !t.done)).length;
@@ -229,6 +252,7 @@ function openView(view) {
     if (view === 'ideas') renderIdeas();
     if (view === 'videos') renderVideos();
     if (view === 'links') renderLinks();
+    if (view === 'diet') renderDiet();
   }
   if (view === 'room') room.start(); else room.pause();
 }
@@ -938,6 +962,488 @@ $('#linkForm').addEventListener('submit', (e) => {
 });
 
 /* =========================================================
+   7. 식단 · 체중
+   ========================================================= */
+const MEAL_SLOTS = ['아침', '점심', '저녁', '간식'];
+const MEAL_TAG_NAMES = ['키토', '저탄', '일반', '외식', '단식'];
+const MENU_CATS = ['소고기', '돼지고기', '닭고기', '해산물', '국물', '달걀·치즈', '곁들임'];
+
+/* 육식 위주 저탄고지 기본 메뉴 — 탄수화물·곡물·당류 위주 메뉴는 넣지 않습니다 */
+const KETO_MENUS = [
+  { name: '라구소스 (면 없이 치즈 얹어)', cat: '소고기' },
+  { name: '소고기 등심 스테이크', cat: '소고기' },
+  { name: '소고기 차돌박이 구이', cat: '소고기' },
+  { name: '삼겹살 구이', cat: '돼지고기' },
+  { name: '목살 소금구이', cat: '돼지고기' },
+  { name: '돼지 수육 (보쌈)', cat: '돼지고기' },
+  { name: '닭다리살 소금구이', cat: '닭고기' },
+  { name: '닭봉 오븐구이', cat: '닭고기' },
+  { name: '버터 새우구이', cat: '해산물' },
+  { name: '연어 스테이크', cat: '해산물' },
+  { name: '고등어·삼치 구이', cat: '해산물' },
+  { name: '진한 곰탕 (밥 빼고)', cat: '국물' },
+  { name: '설렁탕 (고기·파 많이)', cat: '국물' },
+  { name: '갈비탕 (당면 빼고)', cat: '국물' },
+  { name: '육개장 (당면 빼고)', cat: '국물' },
+  { name: '버터 에그스크램블', cat: '달걀·치즈' },
+  { name: '치즈 오믈렛', cat: '달걀·치즈' },
+  { name: '베이컨 + 아보카도', cat: '곁들임' }
+];
+
+let dietTab = 'meal';
+let mealDate = todayStr();
+let weightDate = todayStr();
+let mealSlot = MEAL_SLOTS[0];
+const mealTagSel = new Set();
+let menuCat = '전체';
+let pickedMenu = null;
+let lastPickName = '';
+let editingMealId = null;
+let editMealTagSel = new Set();
+let editingWeightId = null;
+
+const shiftDate = (ds, delta) => {
+  const d = parseYmd(ds);
+  d.setDate(d.getDate() + delta);
+  return ymd(d);
+};
+const mealsOn = ds => state.meals.filter(m => m.date === ds);
+const sortedMealsOn = ds => mealsOn(ds).sort((a, b) =>
+  (MEAL_SLOTS.indexOf(a.slot) - MEAL_SLOTS.indexOf(b.slot)) || (a.createdAt - b.createdAt));
+const sortedWeights = () => [...state.weights].sort((a, b) =>
+  a.date === b.date ? ((a.createdAt || 0) - (b.createdAt || 0)) : a.date.localeCompare(b.date));
+const kgText = v => Number(v).toFixed(1);
+const allMenus = () => [
+  ...KETO_MENUS.map((m, i) => ({ key: 'k' + i, name: m.name, cat: m.cat, custom: false })),
+  ...state.menus.map(m => ({ key: m.id, name: m.name, cat: m.cat || '곁들임', custom: true }))
+];
+const diffHtml = d => d == null
+  ? '<span class="weight-diff none">첫 기록</span>'
+  : `<span class="weight-diff ${d < 0 ? 'down' : d > 0 ? 'up' : 'same'}">${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toFixed(1)} kg</span>`;
+
+function renderDiet() {
+  const isToday = ds => ds === todayStr() ? ' · 오늘' : '';
+  $('#mealDate').textContent = fmtDate(mealDate) + isToday(mealDate);
+  $('#weightDate').textContent = fmtDate(weightDate) + isToday(weightDate);
+  $$('#mealSlots .chip').forEach(c => c.classList.toggle('active', c.dataset.slot === mealSlot));
+  $$('#mealTags .chip').forEach(c => c.classList.toggle('active', mealTagSel.has(c.dataset.mtag)));
+  $$('#dietTabs .chip').forEach(c => {
+    const on = c.dataset.dtab === dietTab;
+    c.classList.toggle('active', on);
+    c.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $('#dietMealPane').hidden = dietTab !== 'meal';
+  $('#dietWeightPane').hidden = dietTab !== 'weight';
+  renderMeals();
+  renderMenuBoard();
+  renderWeights();
+  updateBadges();
+}
+
+/* ---------- 식단 기록 ---------- */
+function renderMeals() {
+  const items = sortedMealsOn(mealDate);
+  $('#mealListTitle').textContent = `${fmtDate(mealDate)} 기록`;
+  $('#mealCount').textContent = `${items.length}개`;
+  $('#mealList').innerHTML = items.map(m => `
+    <li class="meal-item" data-id="${m.id}">
+      <span class="slot-badge" data-slot="${esc(m.slot)}">${esc(m.slot)}</span>
+      <div class="meal-main">
+        <span class="meal-menu">${esc(m.menu)}</span>
+        ${m.memo ? `<span class="meal-memo">${esc(m.memo)}</span>` : ''}
+        ${(m.tags && m.tags.length) ? `<div class="tags">${m.tags.map(t => `<span class="tag-chip">${esc(t)}</span>`).join('')}</div>` : ''}
+      </div>
+      <div class="row-actions">
+        <button type="button" class="icon-mini" data-act="edit" aria-label="식단 고치기">${PENCIL_SVG}</button>
+        <button type="button" class="icon-mini" data-act="del" aria-label="식단 삭제">${CROSS_SVG}</button>
+      </div>
+    </li>`).join('');
+  $('#mealEmpty').hidden = items.length > 0;
+}
+
+function addMeal(menu, opts = {}) {
+  const item = {
+    id: uid(),
+    date: opts.date || mealDate,
+    slot: opts.slot || mealSlot,
+    menu,
+    memo: opts.memo || '',
+    tags: opts.tags ? [...opts.tags] : [...mealTagSel],
+    createdAt: Date.now()
+  };
+  state.meals.push(item);
+  save();
+  renderDiet();
+  showToast(`${fmtDate(item.date)} ${item.slot}에 '${menu}'를 기록했어요`, {
+    label: '되돌리기',
+    fn: () => {
+      state.meals = state.meals.filter(m => m.id !== item.id);
+      save();
+      renderDiet();
+    }
+  });
+  return item;
+}
+
+$('#mealSlots').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  mealSlot = chip.dataset.slot;
+  renderDiet();
+});
+
+$('#mealTags').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  const t = chip.dataset.mtag;
+  if (mealTagSel.has(t)) mealTagSel.delete(t); else mealTagSel.add(t);
+  renderDiet();
+});
+
+$('#mealPrev').addEventListener('click', () => { mealDate = shiftDate(mealDate, -1); renderDiet(); });
+$('#mealNext').addEventListener('click', () => { mealDate = shiftDate(mealDate, 1); renderDiet(); });
+$('#mealToday').addEventListener('click', () => { mealDate = todayStr(); renderDiet(); });
+
+$('#mealForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#mealMenu');
+  const menu = input.value.trim();
+  if (!menu) { showToast('먹은 메뉴를 먼저 적어 주세요'); input.focus(); return; }
+  addMeal(menu, { memo: $('#mealMemo').value.trim() });
+  input.value = '';
+  $('#mealMemo').value = '';
+});
+
+$('#mealList').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.closest('.meal-item').dataset.id;
+  const item = state.meals.find(m => m.id === id);
+  if (!item) return;
+  if (btn.dataset.act === 'del') {
+    state.meals = state.meals.filter(m => m.id !== id);
+    save();
+    renderDiet();
+    showToast('식단 기록을 지웠어요');
+    return;
+  }
+  openMealEditor(item);
+});
+
+function openMealEditor(item) {
+  editingMealId = item.id;
+  $('#editMealDate').value = item.date;
+  $('#editMealSlot').value = item.slot;
+  $('#editMealMenu').value = item.menu || '';
+  $('#editMealMemo').value = item.memo || '';
+  editMealTagSel = new Set(item.tags || []);
+  $$('#editMealTags .chip').forEach(c => c.classList.toggle('active', editMealTagSel.has(c.dataset.etag)));
+  openModal($('#mealModal'));
+}
+
+$('#editMealTags').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  const t = chip.dataset.etag;
+  if (editMealTagSel.has(t)) editMealTagSel.delete(t); else editMealTagSel.add(t);
+  chip.classList.toggle('active', editMealTagSel.has(t));
+});
+
+$('#mealEditForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const item = state.meals.find(m => m.id === editingMealId);
+  if (!item) { closeModal($('#mealModal')); return; }
+  const menu = $('#editMealMenu').value.trim();
+  if (!menu) return;
+  item.date = $('#editMealDate').value || item.date;
+  item.slot = $('#editMealSlot').value;
+  item.menu = menu;
+  item.memo = $('#editMealMemo').value.trim();
+  item.tags = [...editMealTagSel];
+  item.updatedAt = Date.now();
+  mealDate = item.date;
+  save();
+  closeModal($('#mealModal'));
+  renderDiet();
+  showToast('식단 기록을 고쳤어요');
+  editingMealId = null;
+});
+
+/* ---------- 저탄고지 메뉴판 ---------- */
+function renderMenuBoard() {
+  const menus = allMenus();
+  $$('#menuCats .chip').forEach(chip => {
+    const cat = chip.dataset.mcat;
+    const n = cat === '전체' ? menus.length : menus.filter(m => m.cat === cat).length;
+    const b = chip.querySelector('b');
+    if (b) b.textContent = n;
+    chip.classList.toggle('active', cat === menuCat);
+  });
+
+  const list = menuCat === '전체' ? menus : menus.filter(m => m.cat === menuCat);
+  $('#menuGrid').innerHTML = list.length
+    ? list.map(m => `<button type="button" class="menu-chip${m.custom ? ' custom' : ''}" data-menu="${esc(m.name)}" title="${esc(m.cat)}${m.custom ? ' · 직접 담은 메뉴' : ''}">${esc(m.name)}</button>`).join('')
+    : '<p class="empty">이 칸은 비어 있어요. 아래에서 메뉴를 하나 담아 보세요.</p>';
+
+  $('#menuCustomList').innerHTML = state.menus.map(m => `
+    <li class="menu-custom-item" data-id="${m.id}">
+      <span class="menu-custom-name">${esc(m.name)}</span>
+      <span class="menu-custom-cat">${esc(m.cat || '곁들임')}</span>
+      <button type="button" class="del" data-act="del" aria-label="메뉴 삭제">✕</button>
+    </li>`).join('');
+  $('#menuCustomEmpty').hidden = state.menus.length > 0;
+
+  if (pickedMenu) {
+    $('#pickOut').hidden = false;
+    $('#pickCat').textContent = pickedMenu.cat;
+    $('#pickName').textContent = pickedMenu.name;
+    $('#pickBtn').textContent = '🎲 다시 뽑기';
+  } else {
+    $('#pickOut').hidden = true;
+    $('#pickBtn').textContent = '🎲 오늘 뭐 먹지?';
+  }
+}
+
+$('#menuCats').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  menuCat = chip.dataset.mcat;
+  pickedMenu = null;
+  renderMenuBoard();
+});
+
+$('#pickBtn').addEventListener('click', () => {
+  const pool = allMenus().filter(m => menuCat === '전체' || m.cat === menuCat);
+  if (!pool.length) { showToast('이 칸에는 메뉴가 없어요'); return; }
+  let candidates = pool;
+  if (pool.length > 1) {
+    const filtered = pool.filter(m => m.name !== lastPickName);
+    if (filtered.length) candidates = filtered;
+  }
+  pickedMenu = candidates[Math.floor(Math.random() * candidates.length)];
+  lastPickName = pickedMenu.name;
+  renderMenuBoard();
+});
+
+$('#pickUse').addEventListener('click', () => {
+  if (!pickedMenu) return;
+  addMeal(pickedMenu.name);
+});
+
+$('#menuGrid').addEventListener('click', (e) => {
+  const chip = e.target.closest('.menu-chip');
+  if (!chip) return;
+  addMeal(chip.dataset.menu);
+});
+
+$('#menuAddForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#menuAddName');
+  const name = input.value.trim();
+  if (!name) { input.focus(); return; }
+  if (allMenus().some(m => m.name === name)) { showToast('이미 메뉴판에 있는 메뉴예요'); return; }
+  state.menus.push({ id: uid(), name, cat: $('#menuAddCat').value, createdAt: Date.now() });
+  input.value = '';
+  save();
+  renderMenuBoard();
+  showToast(`메뉴판에 '${name}'을 담았어요`);
+});
+
+$('#menuCustomList').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-act="del"]');
+  if (!btn) return;
+  const id = btn.closest('.menu-custom-item').dataset.id;
+  const item = state.menus.find(m => m.id === id);
+  state.menus = state.menus.filter(m => m.id !== id);
+  save();
+  renderMenuBoard();
+  showToast(item ? `'${item.name}'을 메뉴판에서 지웠어요` : '메뉴를 지웠어요');
+});
+
+$('#dietTabs').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  dietTab = chip.dataset.dtab;
+  renderDiet();
+});
+
+/* ---------- 체중 기록 ---------- */
+function renderWeights() {
+  const recs = sortedWeights();
+  $('#weightCount').textContent = `${recs.length}개`;
+  $('#weightList').innerHTML = [...recs].reverse().map(r => {
+    const idx = recs.findIndex(x => x.id === r.id);
+    const prev = idx > 0 ? recs[idx - 1] : null;
+    const d = prev ? r.kg - prev.kg : null;
+    return `
+    <li class="weight-item" data-id="${r.id}">
+      <div class="weight-main">
+        <span class="weight-value">${kgText(r.kg)}<em>kg</em></span>
+        ${diffHtml(d)}
+        <span class="weight-date">${fmtDate(r.date)}</span>
+        ${r.memo ? `<span class="weight-memo">${esc(r.memo)}</span>` : ''}
+      </div>
+      <div class="row-actions">
+        <button type="button" class="icon-mini" data-act="edit" aria-label="체중 고치기">${PENCIL_SVG}</button>
+        <button type="button" class="icon-mini" data-act="del" aria-label="체중 삭제">${CROSS_SVG}</button>
+      </div>
+    </li>`;
+  }).join('');
+  $('#weightEmpty').hidden = recs.length > 0;
+  renderWeightSummary(recs);
+  renderWeightChart(recs);
+}
+
+function renderWeightSummary(recs) {
+  const box = $('#weightSummary');
+  if (!recs.length) {
+    box.innerHTML = '<p class="ws-empty">오늘 체중을 적으면 여기에 최근 값과 직전 기록 대비 증감이 보여요.</p>';
+    return;
+  }
+  const last = recs[recs.length - 1];
+  const prev = recs.length > 1 ? recs[recs.length - 2] : null;
+  const d = prev ? last.kg - prev.kg : null;
+  box.innerHTML = `
+    <div class="ws-main">
+      <span class="ws-label">최근</span>
+      <b class="ws-kg">${kgText(last.kg)}<em>kg</em></b>
+      ${diffHtml(d)}
+    </div>
+    <div class="ws-sub">${fmtDate(last.date)} 기준${prev ? ` · 그전 ${kgText(prev.kg)}kg (${fmtDate(prev.date)})` : ''}</div>`;
+}
+
+function renderWeightChart(recs) {
+  const box = $('#weightChart');
+  const pts = recs.slice(-14);
+  if (pts.length < 2) {
+    box.innerHTML = '<p class="chart-empty">기록이 2개 이상 쌓이면 여기에 추이 그래프가 그려져요.</p>';
+    return;
+  }
+  const W2 = 320, H2 = 130, L = 42, R = 12, T = 16, B = 26;
+  const kgs = pts.map(p => p.kg);
+  let min = Math.min(...kgs);
+  let max = Math.max(...kgs);
+  if (max - min < 0.8) { const mid = (max + min) / 2; min = mid - 0.4; max = mid + 0.4; }
+  const padY = (max - min) * 0.18;
+  min -= padY;
+  max += padY;
+  const innerW = W2 - L - R;
+  const innerH = H2 - T - B;
+  const X = i => pts.length === 1 ? L + innerW / 2 : L + (innerW * i) / (pts.length - 1);
+  const Y = v => T + innerH * (1 - (v - min) / (max - min));
+  const line = pts.map((p, i) => `${X(i).toFixed(1)},${Y(p.kg).toFixed(1)}`).join(' ');
+  const area = `${L},${T + innerH} ${line} ${X(pts.length - 1).toFixed(1)},${T + innerH}`;
+  const grid = [0, 0.5, 1].map(f => {
+    const y = (T + innerH * f).toFixed(1);
+    return `<line x1="${L}" y1="${y}" x2="${W2 - R}" y2="${y}" stroke="#E1D2B8" stroke-width="1" stroke-dasharray="3 3"/>`;
+  }).join('');
+  const dots = pts.map((p, i) => {
+    const last = i === pts.length - 1;
+    return `<rect x="${(X(i) - 2.5).toFixed(1)}" y="${(Y(p.kg) - 2.5).toFixed(1)}" width="5" height="5" fill="${last ? '#C95D4B' : '#8A641F'}" stroke="#FBF3E4" stroke-width="1"/>`;
+  }).join('');
+  const shortDate = ds => { const d = parseYmd(ds); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  box.innerHTML = `
+    <svg viewBox="0 0 ${W2} ${H2}" role="img" aria-label="최근 체중 추이 선 그래프">
+      <rect x="0.5" y="0.5" width="${W2 - 1}" height="${H2 - 1}" fill="#FBF3E4" stroke="#C0A986" stroke-width="1"/>
+      ${grid}
+      <polygon points="${area}" fill="rgba(122,154,101,0.16)"/>
+      <polyline points="${line}" fill="none" stroke="#4A3121" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <polyline points="${line}" fill="none" stroke="#D9A760" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+      ${dots}
+      <text x="${L - 7}" y="${T + 4}" text-anchor="end" font-family="Galmuri11, monospace" font-size="9" fill="#8A6E50">${max.toFixed(1)}</text>
+      <text x="${L - 7}" y="${T + innerH + 4}" text-anchor="end" font-family="Galmuri11, monospace" font-size="9" fill="#8A6E50">${min.toFixed(1)}</text>
+      <text x="${L}" y="${H2 - 8}" text-anchor="start" font-family="Galmuri11, monospace" font-size="9" fill="#A08A6E">${shortDate(pts[0].date)}</text>
+      <text x="${W2 - R}" y="${H2 - 8}" text-anchor="end" font-family="Galmuri11, monospace" font-size="9" fill="#A08A6E">${shortDate(pts[pts.length - 1].date)}</text>
+    </svg>`;
+}
+
+$('#weightPrev').addEventListener('click', () => { weightDate = shiftDate(weightDate, -1); renderDiet(); });
+$('#weightNext').addEventListener('click', () => { weightDate = shiftDate(weightDate, 1); renderDiet(); });
+$('#weightToday').addEventListener('click', () => { weightDate = todayStr(); renderDiet(); });
+
+$('#weightForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const raw = $('#weightKg').value.replace(',', '.').trim();
+  const kg = Number(raw);
+  if (!raw || !isFinite(kg) || kg < 20 || kg > 300) {
+    showToast('체중을 20~300kg 사이 숫자로 적어 주세요');
+    return;
+  }
+  const val = Math.round(kg * 10) / 10;
+  const memo = $('#weightMemo').value.trim();
+  const sameDate = state.weights.find(w => w.date === weightDate);
+  if (sameDate) {
+    const before = { kg: sameDate.kg, memo: sameDate.memo || '' };
+    sameDate.kg = val;
+    sameDate.memo = memo;
+    sameDate.updatedAt = Date.now();
+    save();
+    renderDiet();
+    showToast(`${fmtDate(weightDate)} 체중을 ${kgText(val)}kg으로 고쳤어요`, {
+      label: '되돌리기',
+      fn: () => { sameDate.kg = before.kg; sameDate.memo = before.memo; save(); renderDiet(); }
+    });
+  } else {
+    const item = { id: uid(), date: weightDate, kg: val, memo, createdAt: Date.now() };
+    state.weights.push(item);
+    save();
+    renderDiet();
+    showToast(`${fmtDate(weightDate)}에 ${kgText(val)}kg을 기록했어요`, {
+      label: '되돌리기',
+      fn: () => { state.weights = state.weights.filter(w => w.id !== item.id); save(); renderDiet(); }
+    });
+  }
+  $('#weightKg').value = '';
+  $('#weightMemo').value = '';
+});
+
+$('#weightList').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.closest('.weight-item').dataset.id;
+  const item = state.weights.find(w => w.id === id);
+  if (!item) return;
+  if (btn.dataset.act === 'del') {
+    state.weights = state.weights.filter(w => w.id !== id);
+    save();
+    renderDiet();
+    showToast('체중 기록을 지웠어요');
+    return;
+  }
+  editingWeightId = item.id;
+  $('#editWeightDate').value = item.date;
+  $('#editWeightKg').value = kgText(item.kg);
+  $('#editWeightMemo').value = item.memo || '';
+  openModal($('#weightModal'));
+});
+
+$('#weightEditForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const item = state.weights.find(w => w.id === editingWeightId);
+  if (!item) { closeModal($('#weightModal')); return; }
+  const kg = Number($('#editWeightKg').value);
+  if (!isFinite(kg) || kg < 20 || kg > 300) { showToast('체중을 20~300kg 사이 숫자로 적어 주세요'); return; }
+  const date = $('#editWeightDate').value || item.date;
+  const dup = state.weights.find(w => w.id !== item.id && w.date === date);
+  if (dup) {
+    state.weights = state.weights.filter(w => w.id !== item.id);
+    dup.kg = Math.round(kg * 10) / 10;
+    dup.memo = $('#editWeightMemo').value.trim();
+    dup.updatedAt = Date.now();
+  } else {
+    item.date = date;
+    item.kg = Math.round(kg * 10) / 10;
+    item.memo = $('#editWeightMemo').value.trim();
+    item.updatedAt = Date.now();
+  }
+  save();
+  closeModal($('#weightModal'));
+  renderDiet();
+  showToast('체중 기록을 고쳤어요');
+  editingWeightId = null;
+});
+
+/* =========================================================
    설정 · 백업
    ========================================================= */
 $('#btnSettings').addEventListener('click', () => {
@@ -967,7 +1473,7 @@ $('#importFile').addEventListener('change', (e) => {
     try {
       const data = JSON.parse(reader.result);
       if (!data || typeof data !== 'object') throw new Error('형식이 달라요');
-      const keys = ['todos', 'events', 'shopping', 'ideas', 'videos', 'links'];
+      const keys = ['todos', 'events', 'shopping', 'ideas', 'videos', 'meals', 'weights', 'menus', 'links'];
       if (!keys.some(k => Array.isArray(data[k]))) throw new Error('서재 백업이 아니에요');
       if (!window.confirm('지금 서재 기록을 이 백업 파일로 바꿀까요?\n지금 기록은 사라지고 파일 내용으로 채워져요.')) return;
       const next = emptyState();
@@ -1083,6 +1589,7 @@ function renderAll() {
   renderIdeas();
   renderVideos();
   renderLinks();
+  renderDiet();
   renderNote();
   updateBadges();
 }
