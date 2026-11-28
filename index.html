@@ -165,18 +165,6 @@
       </svg>
       <span>달력</span>
     </button>
-    <button class="dock-btn" data-view="shopping" aria-label="사야 할 것">
-      <svg viewBox="0 0 16 16" width="20" height="20" shape-rendering="crispEdges" aria-hidden="true">
-        <rect x="3" y="5" width="10" height="2" fill="currentColor"/>
-        <rect x="4" y="7" width="8" height="6" fill="currentColor"/>
-        <rect x="5" y="9" width="2" height="1" fill="#2B1D14"/>
-        <rect x="8" y="9" width="3" height="1" fill="#2B1D14"/>
-        <rect x="5" y="11" width="2" height="1" fill="#2B1D14"/>
-        <rect x="8" y="11" width="3" height="1" fill="#2B1D14"/>
-        <rect x="6" y="3" width="4" height="2" fill="#7A9A65"/>
-      </svg>
-      <span>장보기</span>
-    </button>
     <button class="dock-btn" data-view="ideas" aria-label="아이디어 저장함">
       <svg viewBox="0 0 16 16" width="20" height="20" shape-rendering="crispEdges" aria-hidden="true">
         <rect x="6" y="2" width="4" height="2" fill="currentColor"/>
@@ -217,25 +205,53 @@
     </button>
   </nav>
 
-  <!-- ============ 해야 할 일 ============ -->
+  <!-- ============ 할 일 · 장보기 ============ -->
   <section class="panel" id="panel-todo" hidden aria-labelledby="panel-todo-title">
     <div class="panel-card">
       <header class="panel-head">
-        <h2 id="panel-todo-title"><span class="panel-emoji" aria-hidden="true">📋</span>해야 할 일</h2>
+        <h2 id="panel-todo-title"><span class="panel-emoji" aria-hidden="true">📋</span>할 일 · 장보기</h2>
         <button class="icon-btn close-panel" aria-label="닫기">✕</button>
       </header>
       <div class="panel-body">
-        <form class="add-row" id="todoForm">
-          <input id="todoInput" type="text" maxlength="120" placeholder="할 일을 적어 주세요" autocomplete="off">
-          <button type="submit" class="pix-btn accent">추가</button>
-        </form>
-        <div class="chips" id="todoFilters" role="tablist">
-          <button class="chip active" data-filter="all" role="tab">전체 <b>0</b></button>
-          <button class="chip" data-filter="open" role="tab">남음 <b>0</b></button>
-          <button class="chip" data-filter="done" role="tab">완료 <b>0</b></button>
+        <div class="chips task-tabs" id="taskTabs" role="tablist" aria-label="할 일 · 장보기">
+          <button class="chip active" id="tabTodo" data-ttab="todo" role="tab" aria-selected="true" aria-controls="todoPane">할 일 <b>0</b></button>
+          <button class="chip" id="tabShop" data-ttab="shopping" role="tab" aria-selected="false" aria-controls="shopPane">장보기 <b>0</b></button>
         </div>
-        <ul class="list todo-list" id="todoList"></ul>
-        <p class="empty" id="todoEmpty" hidden>아직 적어 둔 게 없어요. 오늘 할 일 하나만 적어 볼까요?</p>
+
+        <!-- ---------- 할 일 ---------- -->
+        <div class="task-pane" id="todoPane" role="tabpanel" aria-labelledby="tabTodo">
+          <form class="add-row" id="todoForm">
+            <input id="todoInput" type="text" maxlength="120" placeholder="할 일을 적어 주세요" autocomplete="off">
+            <button type="submit" class="pix-btn accent">추가</button>
+          </form>
+          <div class="chips" id="todoFilters" role="group" aria-label="할 일 필터">
+            <button class="chip active" data-filter="all">전체 <b>0</b></button>
+            <button class="chip" data-filter="open">남음 <b>0</b></button>
+            <button class="chip" data-filter="done">완료 <b>0</b></button>
+          </div>
+          <ul class="list todo-list" id="todoList"></ul>
+          <p class="empty" id="todoEmpty" hidden>아직 적어 둔 게 없어요. 오늘 할 일 하나만 적어 볼까요?</p>
+        </div>
+
+        <!-- ---------- 장보기 ---------- -->
+        <div class="task-pane" id="shopPane" role="tabpanel" aria-labelledby="tabShop" hidden>
+          <form class="add-row add-row--wrap" id="shopForm">
+            <input id="shopName" type="text" maxlength="80" placeholder="품목" autocomplete="off" required>
+            <input id="shopQty" type="text" maxlength="40" placeholder="수량·메모" autocomplete="off">
+            <select id="shopCat" aria-label="카테고리">
+              <option value="생활">생활</option>
+              <option value="작업">작업</option>
+              <option value="기타">기타</option>
+            </select>
+            <button type="submit" class="pix-btn accent">담기</button>
+          </form>
+          <div class="shop-summary">
+            <span id="shopSummary">0개 남음</span>
+            <button class="pix-btn ghost tiny" id="shopClearDone">완료 항목 비우기</button>
+          </div>
+          <ul class="list shop-list" id="shopList"></ul>
+          <p class="empty" id="shopEmpty" hidden>바구니가 비어 있어요. 필요한 것 하나 담아 볼까요?</p>
+        </div>
       </div>
     </div>
   </section>
@@ -267,34 +283,6 @@
             <button type="submit" class="pix-btn accent">추가</button>
           </form>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============ 사야 할 것 ============ -->
-  <section class="panel" id="panel-shopping" hidden aria-labelledby="panel-shop-title">
-    <div class="panel-card">
-      <header class="panel-head">
-        <h2 id="panel-shop-title"><span class="panel-emoji" aria-hidden="true">🧺</span>사야 할 것</h2>
-        <button class="icon-btn close-panel" aria-label="닫기">✕</button>
-      </header>
-      <div class="panel-body">
-        <form class="add-row add-row--wrap" id="shopForm">
-          <input id="shopName" type="text" maxlength="80" placeholder="품목" autocomplete="off" required>
-          <input id="shopQty" type="text" maxlength="40" placeholder="수량·메모" autocomplete="off">
-          <select id="shopCat" aria-label="카테고리">
-            <option value="생활">생활</option>
-            <option value="작업">작업</option>
-            <option value="기타">기타</option>
-          </select>
-          <button type="submit" class="pix-btn accent">담기</button>
-        </form>
-        <div class="shop-summary">
-          <span id="shopSummary">0개 남음</span>
-          <button class="pix-btn ghost tiny" id="shopClearDone">완료 항목 비우기</button>
-        </div>
-        <ul class="list shop-list" id="shopList"></ul>
-        <p class="empty" id="shopEmpty" hidden>바구니가 비어 있어요. 필요한 것 하나 담아 볼까요?</p>
       </div>
     </div>
   </section>

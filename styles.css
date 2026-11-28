@@ -404,9 +404,9 @@ button { font-family: inherit; }
 .dock {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  padding: 6px 5px calc(6px + env(safe-area-inset-bottom));
   height: calc(var(--dock-h) + env(safe-area-inset-bottom));
   background: linear-gradient(180deg, #3A2718 0%, #241710 100%);
   border-top: 2px solid #6E4A32;
@@ -420,13 +420,13 @@ button { font-family: inherit; }
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 3px 0 2px;
+  padding: 4px 2px 3px;
   color: #B99B76;
   background: transparent;
   border: 2px solid transparent;
   cursor: pointer;
   font-family: var(--pixel);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
   transition: color .12s ease, background .12s ease;
 }
@@ -554,6 +554,12 @@ select { cursor: pointer; }
 .pix-btn.ghost { background: #EFE1C8; color: #4A3121; box-shadow: 0 3px 0 #C0A986; border-color: #4A3121; }
 .pix-btn.danger { background: #7C3A2E; }
 .pix-btn.tiny { font-size: 11px; padding: 6px 9px; }
+
+/* 할 일 · 장보기 통합 보드 */
+.task-tabs { flex-wrap: nowrap; }
+.task-tabs .chip { flex: 1 1 0; text-align: center; padding: 7px 9px; }
+.task-pane { display: flex; flex-direction: column; gap: 10px; }
+.task-pane[hidden] { display: none; }
 
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .chip {
@@ -1258,7 +1264,7 @@ select { cursor: pointer; }
   .idea-grid { grid-template-columns: 1fr 1fr; }
   .feed { grid-template-columns: 1fr 1fr; }
   .panel { padding: 26px; }
-  .dock { grid-template-columns: repeat(7, 92px); justify-content: center; }
+  .dock { grid-template-columns: repeat(6, 104px); justify-content: center; }
   .side-tip { display: block; }
   .panel-card { max-height: min(760px, 100%); }
   .panel-body { padding: 16px; }

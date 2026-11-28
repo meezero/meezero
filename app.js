@@ -228,6 +228,10 @@ function updateBadges() {
     if (b) b.textContent = state.ideas.filter(i => i.cat === chip.dataset.cat).length;
   });
   $('#shopSummary').textContent = `${shops}개 남음 · 담은 것 ${state.shopping.length}개`;
+  const tabTodoCount = $('#taskTabs [data-ttab="todo"] b');
+  if (tabTodoCount) tabTodoCount.textContent = openTodos;
+  const tabShopCount = $('#taskTabs [data-ttab="shopping"] b');
+  if (tabShopCount) tabShopCount.textContent = shops;
   $('#storageInfo').textContent = `저장 ${(JSON.stringify(state).length / 1024).toFixed(1)}KB`;
 }
 
@@ -236,25 +240,29 @@ function updateBadges() {
    ========================================================= */
 let currentView = 'room';
 
-function openView(view) {
-  const panel = view === 'room' ? null : $(`#panel-${view}`);
-  if (view !== 'room' && !panel) return;
+/* 장보기는 할 일 보드 안의 서브탭으로 열린다 (독은 6개) */
+function openView(view, opts = {}) {
+  let target = view;
+  let tab = null;
+  if (view === 'shopping') { target = 'todo'; tab = 'shopping'; }
+  if (view === 'todo') { target = 'todo'; tab = opts.tab || 'todo'; }
+  const panel = target === 'room' ? null : $(`#panel-${target}`);
+  if (target !== 'room' && !panel) return;
   $$('.panel').forEach(p => { p.hidden = true; });
-  currentView = view;
-  $$('.dock-btn').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  currentView = target;
+  $$('.dock-btn').forEach(b => b.classList.toggle('active', b.dataset.view === target));
   if (panel) {
     panel.hidden = false;
     const body = panel.querySelector('.panel-body');
     if (body) body.scrollTop = 0;
-    if (view === 'todo') renderTodos();
-    if (view === 'calendar') renderCalendar();
-    if (view === 'shopping') renderShopping();
-    if (view === 'ideas') renderIdeas();
-    if (view === 'videos') renderVideos();
-    if (view === 'links') renderLinks();
-    if (view === 'diet') renderDiet();
+    if (target === 'todo') setTaskTab(tab || 'todo');
+    if (target === 'calendar') renderCalendar();
+    if (target === 'ideas') renderIdeas();
+    if (target === 'videos') renderVideos();
+    if (target === 'links') renderLinks();
+    if (target === 'diet') renderDiet();
   }
-  if (view === 'room') room.start(); else room.pause();
+  if (target === 'room') room.start(); else room.pause();
 }
 
 document.addEventListener('click', (e) => {
@@ -287,9 +295,30 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* =========================================================
-   1. 해야 할 일
+   1. 해야 할 일 + 장보기 (한 보드, 두 서브탭)
    ========================================================= */
 let todoFilter = 'all';
+let taskTab = 'todo';
+
+function setTaskTab(tab) {
+  taskTab = tab === 'shopping' ? 'shopping' : 'todo';
+  $$('#taskTabs .chip').forEach(c => {
+    const on = c.dataset.ttab === taskTab;
+    c.classList.toggle('active', on);
+    c.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $('#todoPane').hidden = taskTab !== 'todo';
+  $('#shopPane').hidden = taskTab !== 'shopping';
+  const body = $('#panel-todo .panel-body');
+  if (body) body.scrollTop = 0;
+  if (taskTab === 'todo') renderTodos(); else renderShopping();
+}
+
+$('#taskTabs').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  setTaskTab(chip.dataset.ttab);
+});
 
 function renderTodos() {
   const list = $('#todoList');
