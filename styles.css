@@ -37,7 +37,8 @@
   --green: #7A9A65;
   --retro: #C95D4B;
   --pixel: 'Galmuri11', 'DungGeunMo', 'AppleGothic', monospace;
-  --sans: 'DeltaGlassKR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Malgun Gothic', 'Segoe UI', sans-serif;
+  /* 델타글라스체에 없는 단독 자모(ㅋㅋ·ㅎㅎ·ㅠ·ㅜ 등)는 갈무리로 받아 픽셀 톤을 유지한다 */
+  --sans: 'DeltaGlassKR', 'Galmuri11', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Malgun Gothic', 'Segoe UI', sans-serif;
   --topbar-h: 54px;
   --dock-h: 64px;
   --shadow-hard: 0 4px 0 rgba(0, 0, 0, .35);
