@@ -1,5 +1,5 @@
 /* 월넛 픽셀 서재 — 오프라인 캐시 서비스 워커 */
-const VERSION = 'walnut-v6';
+const VERSION = 'walnut-v7';
 const SHELL_CACHE = `${VERSION}-shell`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 

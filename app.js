@@ -239,6 +239,7 @@ function updateBadges() {
    화면 전환
    ========================================================= */
 let currentView = 'room';
+let room = null; // 픽셀 방 렌더러 (아래에서 생성됨)
 
 /* 장보기는 할 일 보드 안의 서브탭으로 열린다 (독은 6개) */
 function openView(view, opts = {}) {
@@ -1042,6 +1043,15 @@ const sortedMealsOn = ds => mealsOn(ds).sort((a, b) =>
 const sortedWeights = () => [...state.weights].sort((a, b) =>
   a.date === b.date ? ((a.createdAt || 0) - (b.createdAt || 0)) : a.date.localeCompare(b.date));
 const kgText = v => Number(v).toFixed(1);
+
+/* 방 안 디지털 체중계에 가장 최근 기록 체중을 띄운다 (기록이 없으면 '--.-') */
+function syncRoomWeight() {
+  if (!room) return;
+  const recs = sortedWeights();
+  const last = recs.length ? recs[recs.length - 1] : null;
+  const kg = last ? Number(last.kg) : NaN;
+  room.setWeight(last && isFinite(kg) && kg > 0 ? kg : null);
+}
 const allMenus = () => [
   ...KETO_MENUS.map((m, i) => ({ key: 'k' + i, name: m.name, cat: m.cat, custom: false })),
   ...state.menus.map(m => ({ key: m.id, name: m.name, cat: m.cat || '곁들임', custom: true }))
@@ -1067,6 +1077,7 @@ function renderDiet() {
   renderMenuBoard();
   renderWeights();
   updateBadges();
+  syncRoomWeight();
 }
 
 /* ---------- 식단 기록 ---------- */
@@ -1551,7 +1562,7 @@ function renderNote() {
 /* =========================================================
    픽셀 방 (room.js)
    ========================================================= */
-const room = window.WalnutRoom.create(document.getElementById('room'));
+room = window.WalnutRoom.create(document.getElementById('room'));
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) room.pause();

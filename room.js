@@ -41,6 +41,60 @@
     let G = b; // 현재 그리기 대상 (정적: base, 동적: 화면)
     const px = (x, y, w, h, c) => { G.fillStyle = c; G.fillRect(x, y, w, h); };
 
+    /* ---------------- 디지털 체중계 LCD 숫자 ----------------
+       앱(app.js)이 기록한 최신 체중을 setWeight()로 넘겨 받아 그립니다.
+       기록이 없으면 '--.-' 로 비워 둡니다. (가짜 기본 숫자를 띄우지 않음) */
+    let weightText = '--.-';
+
+    const LED = '#7EF0B0';
+    const GL = 3;   // 글자 폭 (숫자·'-')
+    const GGAP = 1; // 글자 사이 간격
+    const DOT_FONT = {
+      '0': ['111', '101', '101', '101', '111'],
+      '1': ['010', '110', '010', '010', '111'],
+      '2': ['111', '001', '111', '100', '111'],
+      '3': ['111', '001', '111', '001', '111'],
+      '4': ['101', '101', '111', '001', '001'],
+      '5': ['111', '100', '111', '001', '111'],
+      '6': ['111', '100', '111', '101', '111'],
+      '7': ['111', '001', '010', '010', '010'],
+      '8': ['111', '101', '111', '101', '111'],
+      '9': ['111', '101', '111', '001', '111'],
+      '-': ['000', '000', '111', '000', '000']
+    };
+
+    // 글자 배열과 전체 폭 계산 (소수점은 2px 폭, 글자 사이는 1px)
+    function lcdLayout(text) {
+      const seq = [];
+      for (const ch of String(text)) {
+        if (ch === '.') seq.push({ dot: true, w: 2 });
+        else seq.push({ ch: DOT_FONT[ch] ? ch : '-', w: GL });
+      }
+      const inner = seq.reduce((s, g) => s + g.w, 0) + GGAP * Math.max(0, seq.length - 1);
+      return { seq, inner };
+    }
+
+    // 앞쪽 가장자리 LCD 창: 세 자리 체중(예: 102.5)도 잘리지 않게 창 폭을 늘립니다
+    function drawWeightLCD(text) {
+      const { seq, inner } = lcdLayout(text);
+      const frameW = inner + 2;
+      const fx = 143 - Math.floor(frameW / 2); // 체중계 발판(130~155) 가운데
+      px(fx, 74, frameW, 8, '#2A231C');
+      px(fx + 1, 75, inner, 6, '#100E0A');
+      let x = fx + 1;
+      seq.forEach((g, i) => {
+        if (i) x += GGAP;
+        if (g.dot) {
+          px(x, 78, 2, 2, LED);
+        } else {
+          DOT_FONT[g.ch].forEach((row, ry) => {
+            for (let rx = 0; rx < GL; rx++) if (row[rx] === '1') px(x + rx, 75 + ry, 1, 1, LED);
+          });
+        }
+        x += g.w;
+      });
+    }
+
     /* ---------------- 벽과 바닥 ---------------- */
     function drawWall() {
       px(0, 0, W, 2, P.night2);
@@ -500,21 +554,7 @@
       px(131, 83, 24, 1, '#CCC2AC');
       px(131, 84, 24, 1, '#6E6555');
       // LCD 창 (앞쪽 가장자리에 납작하게 박힌 어두운 유리 + 밝은 LED 숫자)
-      px(136, 74, 14, 8, '#2A231C');
-      px(137, 75, 12, 6, '#100E0A');
-      const led = '#7EF0B0';
-      const dotFont = {
-        '6': ['111', '100', '111', '101', '111'],
-        '2': ['111', '001', '111', '100', '111'],
-        '4': ['101', '101', '111', '001', '001']
-      };
-      const putDigit = (ch, ox) => dotFont[ch].forEach((row, ry) => {
-        for (let rx = 0; rx < 3; rx++) if (row[rx] === '1') px(ox + rx, 75 + ry, 1, 1, led);
-      });
-      putDigit('6', 137);
-      putDigit('2', 141);
-      px(145, 79, 1, 1, led);
-      putDigit('4', 146);
+      drawWeightLCD(weightText);
     }
 
     /* ---------------- 브라운관 TV ---------------- */
@@ -938,10 +978,20 @@
       if (!running) start();
     }
 
+    // 최신 체중(kg)을 LCD에 반영. null/숫자 아님 → '--.-'
+    function setWeight(kg) {
+      const n = Number(kg);
+      const next = (kg === null || kg === undefined || !isFinite(n) || n <= 0) ? '--.-' : n.toFixed(1);
+      if (next === weightText) return;
+      weightText = next;
+      build();
+      frame(performance.now());
+    }
+
     build();
     frame(performance.now());
 
-    return { start, pause, hopBear };
+    return { start, pause, hopBear, setWeight };
   }
 
   window.WalnutRoom = { create };
