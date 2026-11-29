@@ -337,6 +337,56 @@ button { font-family: inherit; }
 .bubble.at-right.show { transform: translate(0, -100%) scale(1); }
 .bubble.at-right::after { left: auto; right: 12px; margin-left: 0; }
 
+/* ===== 책상 앞 캐릭터 머리 위 팩폭 말풍선 =====
+   캐릭터(캔버스 55,110 · 머리 위 62% 지점) 위에 붙고, 쓸어 올라가며 자란다.
+   아래 장보기 오브제(중심 y 58%)를 가리지 않게 바닥을 56%에 둔다. */
+.nudge-bubble {
+  position: absolute;
+  left: 38.5%;
+  bottom: 44%;
+  transform: translateX(-50%) translateY(5px);
+  width: fit-content;
+  max-width: 42%;
+  min-width: 84px;
+  padding: 6px 8px 7px;
+  font-family: var(--pixel);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--night);
+  background: var(--cream);
+  border: 2px solid var(--night);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .35), 0 0 0 2px #D9A760 inset;
+  cursor: pointer;
+  z-index: 6;
+  opacity: 0;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.nudge-bubble[hidden] { display: none; }
+.nudge-bubble.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.nudge-bubble:focus-visible { outline: 2px dashed var(--brass-soft); outline-offset: 2px; }
+.nudge-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -14px;
+  width: 9px; height: 14px;
+  margin-left: -4.5px;
+  background: var(--cream);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  border-bottom: 2px solid var(--night);
+}
+.nudge-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
+}
+@media (max-width: 380px) {
+  .nudge-bubble { font-size: 10px; max-width: 44%; padding: 5px 7px 6px; }
+}
+
 /* ===== 오늘의 서재 카드 ===== */
 .side { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 560px; margin: 0 auto; }
 .note-card {
@@ -1364,10 +1414,86 @@ select { cursor: pointer; }
 .weight-date { font-family: var(--pixel); font-size: 10px; color: #8A6E50; }
 .weight-memo { flex: 1 1 100%; font-size: 15.5px; line-height: 1.45; color: #6B5136; }
 
-/* Diet 4 서브탭 — 320px 에서도 한 줄 */
+/* Diet 5 서브탭 — 320px 에서도 한 줄 */
 .diet-tabs { flex-wrap: nowrap; gap: 4px; }
 .diet-tabs .chip { flex: 1 1 0; min-width: 0; padding: 7px 4px; text-align: center; white-space: nowrap; }
 .diet-tabs .chip b { font-size: 10px; }
+
+/* ===== Diet · 1:1 대화 ===== */
+/* 대화 서부탭은 보드 높이를 그대로 채우고, 로그가 남는 공간을 가져간다
+   → 320px 에서도 입력창·버튼이 화면 밖으로 밀리지 않는다 */
+#dietChatPane { flex: 1 1 auto; min-height: 0; }
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 52vh;
+  padding: 9px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #F5EBD8;
+  border: 2px solid #C0A986;
+  box-shadow: 0 2px 0 rgba(120, 96, 66, .16) inset;
+}
+.chat-empty {
+  margin: auto;
+  padding: 12px 6px;
+  text-align: center;
+  font-family: var(--pixel);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: #8A6E50;
+}
+.chat-day {
+  align-self: center;
+  padding: 2px 6px;
+  font-family: var(--pixel);
+  font-size: 9.5px;
+  color: #8A6E50;
+  background: #EFE1C8;
+  border: 1px solid #C0A986;
+}
+.chat-row { display: flex; align-items: flex-start; gap: 6px; }
+.chat-row.me { flex-direction: row-reverse; }
+.chat-ava { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 3px; }
+.chat-ava svg { display: block; width: 20px; height: 20px; image-rendering: pixelated; }
+.chat-bubble {
+  max-width: 78%;
+  padding: 6px 9px 5px;
+  background: #FBF3E4;
+  border: 2px solid #C0A986;
+  box-shadow: 0 2px 0 rgba(120, 96, 66, .18);
+}
+.chat-row.me .chat-bubble { background: #F4E2CB; border-color: #B98A5C; }
+.chat-text {
+  display: block;
+  font-size: 17.5px;
+  line-height: 1.5;
+  color: #3A2A1C;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.chat-time {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--pixel);
+  font-size: 9px;
+  color: #A08A6E;
+  text-align: right;
+}
+.chat-quick { gap: 4px; }
+.chat-quick .chip { font-size: 10.5px; padding: 5px 7px; }
+.chat-form { display: flex; flex-direction: column; gap: 6px; }
+#chatInput {
+  width: 100%;
+  min-height: 56px;
+  max-height: 120px;
+  resize: none;
+}
+.chat-actions { display: flex; gap: 6px; }
+.chat-actions .pix-btn.accent { flex: 1 1 auto; }
 .pane-head h3 { margin: 0 0 3px; font-family: var(--pixel); font-size: 13px; color: #4A3121; letter-spacing: .3px; }
 .pane-head p { margin: 0; font-size: 15.5px; line-height: 1.55; color: #8A6E50; word-break: keep-all; }
 

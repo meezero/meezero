@@ -76,6 +76,31 @@ function normalizeCycle(raw) {
   return base;
 }
 
+/* 1:1 대화 — 메시지는 최근 100개만 남긴다 (lastSlotKey 로 2~3시간 슬롯 중복을 막는다) */
+const CHAT_KEEP = 100;
+const CHAT_ROLES = ['nudge', 'user', 'reply'];
+const defaultChat = () => ({ messages: [], lastNudgeAt: 0, lastSlotKey: '', lastReply: '' });
+function normalizeChat(raw) {
+  const base = defaultChat();
+  if (!raw || typeof raw !== 'object') return base;
+  if (Array.isArray(raw.messages)) {
+    base.messages = raw.messages
+      .filter(m => m && typeof m.text === 'string' && m.text.trim())
+      .map(m => ({
+        id: typeof m.id === 'string' && m.id ? m.id : uid(),
+        role: CHAT_ROLES.includes(m.role) ? m.role : 'reply',
+        text: String(m.text).slice(0, 300),
+        at: typeof m.at === 'string' && m.at ? m.at : new Date().toISOString(),
+        tag: typeof m.tag === 'string' ? m.tag : ''
+      }))
+      .slice(-CHAT_KEEP);
+  }
+  base.lastNudgeAt = Number(raw.lastNudgeAt) || 0;
+  base.lastSlotKey = typeof raw.lastSlotKey === 'string' ? raw.lastSlotKey : '';
+  base.lastReply = typeof raw.lastReply === 'string' ? raw.lastReply : '';
+  return base;
+}
+
 const emptyState = () => ({
   version: 1,
   seeded: true,
@@ -89,6 +114,7 @@ const emptyState = () => ({
   weights: [],
   menus: [],
   cycle: defaultCycle(),
+  dietChat: defaultChat(),
   links: defaultLinks()
 });
 
@@ -115,6 +141,7 @@ function sampleState() {
     weights: [],
     menus: [],
     cycle: defaultCycle(),
+    dietChat: defaultChat(),
     todos: [
       { id: uid(), text: '미리캔버스 요소 제출하기', done: false, star: true, createdAt: Date.now() },
       { id: uid(), text: '블로그 글 임시저장 마무리', done: false, star: false, createdAt: Date.now() },
@@ -182,6 +209,7 @@ function loadState() {
     }
     safe.seeded = parsed.seeded !== false;
     safe.cycle = normalizeCycle(parsed.cycle);
+    safe.dietChat = normalizeChat(parsed.dietChat);
     safe.updatedAt = typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null;
     return safe;
   } catch (e) {
@@ -192,10 +220,18 @@ function loadState() {
 
 let state = loadState();
 
+/* 이 기기에서 사용자가 직접 기록을 바꾼 적이 있는지.
+   자동 잔소리(백그라운드 저장)는 새 기기의 첫 동기화를 막지 않도록 '직접 바꿈'으로 치지 않는다. */
+let localTouch = (() => {
+  try { return localStorage.getItem(STORE_KEY) !== null; } catch (e) { return false; }
+})();
+
 /* 저장할 때마다 updatedAt(ISO)을 남겨 로컬·원격 Gist 의 최신본을 비교한다.
-   fromRemote: 동기화로 받아온 기록을 그대로 덮어쓸 때 (타임스탬프를 새로 찍지 않고 푸시도 하지 않음) */
+   fromRemote: 동기화로 받아온 기록을 그대로 덮어쓸 때 (타임스탬프를 새로 찍지 않고 푸시도 하지 않음)
+   auto: 자동으로 걸린 캐릭터 잔소리처럼 사용자가 만지지 않은 저장 */
 function save(opts) {
   const fromRemote = !!(opts && opts.fromRemote);
+  const auto = !!(opts && opts.auto);
   if (!fromRemote) state.updatedAt = new Date().toISOString();
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
@@ -204,6 +240,7 @@ function save(opts) {
     showToast('저장 공간이 가득 찼어요. 썸네일을 줄이거나 백업 후 정리해 주세요.');
   }
   if (!fromRemote) {
+    if (!auto) localTouch = true;
     syncDirty = true;
     schedulePush();
   }
@@ -1113,10 +1150,12 @@ function renderDiet() {
   $('#dietMenuPane').hidden = dietTab !== 'menu';
   $('#dietWeightPane').hidden = dietTab !== 'weight';
   $('#dietCyclePane').hidden = dietTab !== 'cycle';
+  $('#dietChatPane').hidden = dietTab !== 'chat';
   renderMeals();
   renderMenuBoard();
   renderWeights();
   renderCycle();
+  renderChat();
   updateBadges();
   syncRoomWeight();
 }
@@ -2019,6 +2058,506 @@ $('#cycleAvgBtn').addEventListener('click', () => {
 $('#cycleStart').value = selectedCycleDate;
 
 /* =========================================================
+   8. 캐릭터 팩폭 · 1:1 반박 대화
+   ---------------------------------------------------------
+   별도 API 없이 앱 안에서만 동작한다.
+   · 잔소리: 2.5시간 슬롯 + 오늘 식단 기록 + 체중 증감 + 호르몬 주기(황체기)
+   · 대꾸: 반박 문장의 키워드를 분류해 즉석에서 고른다.
+   공개 저장소이므로 예시 문장만 두고 개인 기록은 절대 넣지 않는다.
+   ========================================================= */
+const NUDGE_STEP_MIN = 150;   // 2.5시간 단위 슬롯
+const NUDGE_AWAKE_FROM = 7;   // 07시부터 새 잔소리
+const NUDGE_AWAKE_TO = 23;    // 23시까지
+
+const josa = (word, withJong, noJong) => {
+  const ch = [...String(word)].pop() || '';
+  const code = ch.charCodeAt(0);
+  const hasJong = code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 !== 0;
+  return word + (hasJong ? withJong : noJong);
+};
+
+/* 탄수화물·당류 위반 감지 — 괄호 안('밥 빼고' 같은)은 빼고 본다 */
+const CARB_WORDS = ['밥', '쌀', '빵', '면', '국수', '라면', '파스타', '피자', '떡', '과자', '케이크', '쿠키',
+  '초콜릿', '초코', '아이스크림', '도넛', '시리얼', '감자', '고구마', '김밥', '토스트', '샌드위치', '주스',
+  '콜라', '사이다', '에이드', '떡볶이', '쫄면', '냉면', '우동', '칼국수', '비빔밥', '볶음밥', '덮밥',
+  '초밥', '만두', '호떡', '붕어빵', '약과', '식빵', '크루아상', '마카롱', '와플', '팬케이크', '누룽지',
+  '탄산', '맥주', '소주', '막걸리'];
+const stripParen = s => String(s == null ? '' : s).replace(/\([^)]*\)/g, ' ');
+const isCarbMenu = name => {
+  const t = stripParen(name).replace(/\s+/g, '');
+  return CARB_WORDS.some(w => t.includes(w));
+};
+const menuShort = name => stripParen(name).replace(/\s+/g, ' ').trim().slice(0, 8);
+
+const dayPhaseOf = h => (h < 10 ? 'morning' : h < 14 ? 'lunch' : h < 17 ? 'afternoon' : h < 20 ? 'evening' : 'night');
+
+/* 잔소리 문장 — {menu} · {kg} 는 기록에서 채워 넣는다 */
+const NUDGE_LINES = {
+  common: [
+    '건강 생각해서 탄수화물 적당히 먹어라',
+    '오늘 뭐 먹을지 벌써 생각하고 있지?',
+    '먹을 거 고민될 땐 메뉴판부터 열어',
+    '배고픈 거랑 심심한 거, 구분하고 있지?',
+    '단백질 먼저, 탄수는 그다음이야',
+    '한 끼 굶는 건 답이 아니야. 곁들임만 줄여',
+    '물은 마셨어? 밥보다 물부터',
+    '오늘도 저탄고지, 기억하고 있지?',
+    '입에 들어가기 전에 한 번만 물어봐',
+    '지금 배고픈 거야, 아니면 심심한 거야?'
+  ],
+  morning: [
+    '아침부터 빵 생각하고 있지?',
+    '아침은 계란·베이컨부터',
+    '아침 거르면 점심에 몰아 먹는다?',
+    '커피만 마시고 아침 넘겼지?',
+    '아침에 단 거 먹으면 하루 종일 당겨'
+  ],
+  lunch: [
+    '또 쌀밥 먹었지?',
+    '점심에 면 요리 당겼지?',
+    '국물에 밥 말아 먹을 생각 중이지?',
+    '점심은 고기 위주로, 밥은 반 공기만',
+    '점심 먹고 졸린 건 탄수 탓이야',
+    '식당에서 밥그릇 먼저 비우지 마'
+  ],
+  afternoon: [
+    '간식 사 먹을 생각 하고 있지?',
+    '오후 3시, 습관적으로 냉장고 열지?',
+    '과자 봉지 손이 가고 있지?',
+    '단 거 당기는 건 잠이 부족해서야',
+    '오후엔 물 한 잔, 커피는 한 잔만',
+    '편의점 삼각김밥 생각하고 있지?',
+    '오후에 입이 심심한 거면 물부터'
+  ],
+  evening: [
+    '저녁에 밥 한 공기 들이킬 생각이지?',
+    '저녁은 고기랑 채소로 가자',
+    '배달 앱 벌써 켰지?',
+    '저녁 늦게 먹으면 아침에 붓는다?',
+    '찌개에 밥 말지 말고 건더기만',
+    '저녁 메뉴, 지금 미리 정해 둬'
+  ],
+  night: [
+    '야식 생각하고 있지?',
+    '이 시간에 라면은 반칙이야',
+    '양치했으면 끝. 주방 문 닫아',
+    '야식 먹으면 내일 아침 저울이 말해 줄 거야',
+    '배고픈 게 아니라 피곤한 거야. 자',
+    '냉장고 앞에 서 있지?'
+  ],
+  carb: [
+    '또 {menu} 먹었지?',
+    '{menu}는 반칙이야. 다음엔 고기로',
+    '{menu} 먹고 저탄고지라 하면 안 되지',
+    '{menu}는 오늘 걸로 쳐. 저녁은 고기만',
+    '{menu} 하나는 괜찮아. 두 개는 아냐'
+  ],
+  noMeal: [
+    '오늘 식단 하나도 안 적었지?',
+    '기록 안 하면 안 먹은 걸로 칠 거야?',
+    '뭐 먹었는지 적어 봐. 그것부터 시작이야',
+    '기록이 없으면 반박도 없어'
+  ],
+  weightUp: [
+    '체중 {kg}kg 늘었더라. 저울이 말해 줬어',
+    '오늘 아침 저울 숫자, 어제보다 올랐지?',
+    '숫자 오른 건 부기일 수도 있어. 짠 거 줄여',
+    '{kg}kg은 어제 뭐 먹었는지 말해 주는 거야'
+  ],
+  luteal: [
+    '황체기엔 다들 단 거 당겨. 네 탓 아니야',
+    '생리 전엔 체중이 올라도 정상. 탄수만 참아',
+    '지금 시기, 식욕 커지는 거 알아. 그래도 밥은 참아',
+    '호르몬이 부르는 단 거, 물로 달래'
+  ],
+  onTrack: [
+    '오늘 기록 좋던데? 거기서 밥만 안 더하면 완벽',
+    '단백질 잘 챙겼네. 저녁도 그렇게 가',
+    '이대로만 가면 저울이 조용해질 거야'
+  ]
+};
+
+/* 반박 대꾸 — 앞쪽 규칙부터 키워드 적중 수가 많은 쪽을 고른다 */
+const REPLY_RULES = [
+  {
+    key: 'deny',
+    words: ['안 먹', '안먹', '아니', '억울', '안 마셨', '굶었', '못 먹', '안 했', '안함', '안 했어'],
+    lines: [
+      '안 먹었다고? 그럼 이 배는 뭐야',
+      '억울하면 기록을 남겨. 오늘 식단 비어 있잖아',
+      '안 먹은 게 아니라 안 적은 거지?',
+      '그 말 오늘 세 번째야',
+      '안 먹었으면 왜 기운이 없어 보여'
+    ]
+  },
+  {
+    key: 'defend',
+    words: ['곰탕', '고기', '라구', '새우', '삼겹', '계란', '카니보어', '저탄', '키토', '스테이크',
+      '연어', '치즈', '버터', '목살', '닭', '수육', '등심', '차돌', '오리', '장어', '회', '아보카도',
+      '베이컨', '갈비', '찜닭', '족발', '보쌈', '알', '두부'],
+    lines: [
+      '{hit는} 인정. 근데 옆에 밥그릇은 왜?',
+      '{hit는} 좋아. 그건 내가 뭐라 안 해',
+      '{hit가} 나왔으면 곁들임만 조심해',
+      '오, {hit}. 그럼 오늘은 봐줄게',
+      '{hit는} 합격. 디저트만 안 먹으면 완벽'
+    ]
+  },
+  {
+    key: 'hungry',
+    words: ['배고', '출출', '허기', '참는 중', '참고 있'],
+    lines: [
+      '배고픈 건 참을 수 있어. 심심한 건 못 참지',
+      '물 한 잔 마시고 5분만 기다려 봐',
+      '배고프면 계란. 탄수는 아니고',
+      '진짜 배고픔이면 고기부터 찾을 텐데?'
+    ]
+  },
+  {
+    key: 'small',
+    words: ['조금', '한 입', '한입', '반만', '살짝', '한 개', '한개', '맛만'],
+    lines: [
+      '한 입이 쌓이면 한 끼야',
+      '한 입은 없어. 입에 들어가면 한 끼야',
+      '조금씩 먹다가 오늘 다 먹었지?',
+      '그 한 입, 어제도 그랬어'
+    ]
+  },
+  {
+    key: 'later',
+    words: ['내일', '다음 주', '다음주', '담부터', '나중에', '월요일'],
+    lines: [
+      '내일은 오늘의 다른 이름이야',
+      '내일부터는 지난주에도 들었어',
+      '내일 말고 오늘 저녁부터',
+      '그 내일, 몇 번째 미루는 거야?'
+    ]
+  },
+  {
+    key: 'move',
+    words: ['운동', '걸었', '산책', '계단', '달렸', '헬스', '요가', '스트레칭', '만 보', '만보'],
+    lines: [
+      '걸었으면 밥은 더 조심해야지',
+      '운동했다고 치팅은 없어. 그건 거래가 아니야',
+      '좋아, 그럼 오늘은 물까지 챙겨',
+      '걸은 거 인정. 근데 저녁은 아직이잖아'
+    ]
+  },
+  {
+    key: 'tired',
+    words: ['스트레스', '피곤', '잠', '무기력', '우울', '힘들', '야근', '졸려'],
+    lines: [
+      '피곤하면 단 거 땡기지. 그래서 미리 정해 두는 거야',
+      '그럴 땐 밥보다 잠이야',
+      '스트레스 받았으면 먹지 말고 10분만 걸어',
+      '힘든 거 알아. 그래도 탄수는 답이 아니야'
+    ]
+  },
+  {
+    key: 'drink',
+    words: ['커피', '물', '차', '아메리카노', '녹차', '보리차', '탄산수'],
+    lines: [
+      '물 좋아. 커피는 두 잔까지야',
+      '물 마셨으면 이제 밥 얘기 하자',
+      '커피에 시럽 넣었지?',
+      '물만 마셨으면 진짜 잘했네'
+    ]
+  },
+  {
+    key: 'hormone',
+    words: ['생리', '황체', '호르몬', '주기', 'PMS', '피엠에스'],
+    lines: [
+      '그 시기엔 다들 그래. 네 의지 문제가 아니야',
+      '황체기엔 체중이 올라도 정상. 숫자에 울지 마',
+      '그래도 탄수는 참아. 대신 고기를 먹어',
+      '호르몬 탓인 건 맞아. 근데 과자는 아니야'
+    ]
+  },
+  {
+    key: 'weight',
+    words: ['체중', '저울', '몸무게', 'kg', '킬로'],
+    lines: [
+      '저울은 거짓말 안 해. 어제 뭐 먹었는지 말해 줄까?',
+      '숫자 오른 건 부기일 수도 있어. 짠 거부터 줄여',
+      '체중은 결과야. 원인은 식단이지',
+      '내일 아침 공복에 다시 재 봐'
+    ]
+  }
+];
+const REPLY_FALLBACK = [
+  '그래서 오늘 뭐 먹었는데?',
+  '변명은 됐고, 저녁 메뉴부터 정해',
+  '말은 좋아. 기록이 더 좋아',
+  '그 얘기 하려고 그런 건 아니야. 밥 얘기 하자',
+  '흠. 그럼 지금 뭐 하고 있어?',
+  '네 말도 맞아. 근데 탄수는 여전히 아니야'
+];
+
+const CHAT_FACE_SVG = `<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">
+  <rect x="1" y="0" width="10" height="2" fill="#2B1D14"/>
+  <rect x="0" y="1" width="2" height="7" fill="#2B1D14"/>
+  <rect x="10" y="1" width="2" height="7" fill="#2B1D14"/>
+  <rect x="2" y="2" width="8" height="7" fill="#F2D3B0"/>
+  <rect x="2" y="2" width="8" height="1" fill="#F8E2C6"/>
+  <rect x="3" y="5" width="1" height="2" fill="#1B110B"/>
+  <rect x="8" y="5" width="1" height="2" fill="#1B110B"/>
+  <rect x="3" y="7" width="1" height="1" fill="#E8A88F"/>
+  <rect x="8" y="7" width="1" height="1" fill="#E8A88F"/>
+  <rect x="5" y="8" width="2" height="1" fill="#C97A6B"/>
+  <rect x="4" y="9" width="4" height="3" fill="#C95D4B"/>
+  <rect x="2" y="9" width="2" height="3" fill="#C95D4B"/>
+  <rect x="8" y="9" width="2" height="3" fill="#C95D4B"/>
+</svg>`;
+
+function chatStore() {
+  if (!state.dietChat || typeof state.dietChat !== 'object') state.dietChat = defaultChat();
+  if (!Array.isArray(state.dietChat.messages)) state.dietChat.messages = [];
+  return state.dietChat;
+}
+
+const nudgeSlotKey = (d = new Date()) =>
+  `${ymd(d)}-${Math.floor((d.getHours() * 60 + d.getMinutes()) / NUDGE_STEP_MIN)}`;
+
+const latestChatMsg = role => {
+  const msgs = chatStore().messages;
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === role) return msgs[i];
+  return null;
+};
+
+/* 지금 상황(시간대 · 식단 · 체중 · 주기)을 모아 잔소리 재료로 만든다 */
+function nudgeContext() {
+  const now = new Date();
+  const today = todayStr();
+  const meals = mealsOn(today);
+  const carbMeal = [...meals].reverse().find(m => isCarbMenu(m.menu)) || null;
+  const carbRecent = carbMeal ? (Date.now() - (carbMeal.createdAt || 0)) < 4 * 3600 * 1000 : false;
+  const recs = sortedWeights();
+  let weightUp = null;
+  if (recs.length >= 2) {
+    const last = recs[recs.length - 1];
+    const prev = recs[recs.length - 2];
+    const diff = Number(last.kg) - Number(prev.kg);
+    if (isFinite(diff) && diff >= 0.3) weightUp = { delta: diff, kg: Number(last.kg) };
+  }
+  let luteal = false;
+  const info = cycleDayFor(today);
+  if (info) luteal = phaseKeyFor(info.day, info.len) === 'luteal';
+  const onTrack = meals.length > 0 && !carbMeal && meals.some(m => (m.tags || []).some(t => t === '키토' || t === '저탄'));
+  return { phase: dayPhaseOf(now.getHours()), meals, carbMeal, carbRecent, weightUp, luteal, onTrack };
+}
+
+function composeNudge(ctx) {
+  const c = ctx || nudgeContext();
+  const last = latestChatMsg('nudge');
+  const lastText = last ? last.text : '';
+  const groups = [];
+  if (c.carbMeal && c.carbRecent) groups.push('carb');
+  if (c.weightUp) groups.push('weightUp');
+  if (!c.meals.length && c.phase !== 'morning') groups.push('noMeal');
+  if (c.luteal) groups.push('luteal');
+  if (c.carbMeal && !c.carbRecent) groups.push('carb');
+  groups.push(c.phase);
+  groups.push('common');
+  if (c.onTrack) groups.push('onTrack');
+
+  let picked = '';
+  let tag = '';
+  for (const g of groups) {
+    const pool = (NUDGE_LINES[g] || []).filter(t => t !== lastText);
+    if (!pool.length) continue;
+    picked = pool[Math.floor(Math.random() * pool.length)];
+    tag = g;
+    break;
+  }
+  if (!picked) picked = NUDGE_LINES.common[0];
+
+  const menu = c.carbMeal ? menuShort(c.carbMeal.menu) : '그거';
+  const kg = c.weightUp ? c.weightUp.delta.toFixed(1) : '0.5';
+  return { text: picked.replace(/\{menu\}/g, menu).replace(/\{kg\}/g, kg).slice(0, 80), tag };
+}
+
+function pushChat(role, text, tag, opts) {
+  const chat = chatStore();
+  const msg = {
+    id: uid(),
+    role: CHAT_ROLES.includes(role) ? role : 'reply',
+    text: String(text || '').slice(0, 300),
+    at: new Date().toISOString(),
+    tag: tag || ''
+  };
+  chat.messages.push(msg);
+  if (chat.messages.length > CHAT_KEEP) chat.messages = chat.messages.slice(-CHAT_KEEP);
+  save({ auto: !!(opts && opts.auto) });
+  renderChat();
+  renderNudgeBubble();
+  return msg;
+}
+
+/* 새 잔소리 — 슬롯을 바꿨을 때만 (강제로 한 마디 더 할 땐 slotKey 없이) */
+function addNudge(opts = {}) {
+  const { text, tag } = composeNudge();
+  const chat = chatStore();
+  chat.lastNudgeAt = Date.now();
+  if (opts.slotKey) chat.lastSlotKey = opts.slotKey;
+  return pushChat('nudge', text, tag, { auto: !!opts.auto });
+}
+
+function nudgeTick() {
+  const now = new Date();
+  const h = now.getHours();
+  const key = nudgeSlotKey(now);
+  const chat = chatStore();
+  if (chat.lastSlotKey === key) return false;
+  if (h < NUDGE_AWAKE_FROM || h >= NUDGE_AWAKE_TO) return false;   // 밤에는 새로 걸지 않는다
+  addNudge({ slotKey: key, auto: true });
+  return true;
+}
+
+function makeReply(raw) {
+  const t = String(raw || '').toLowerCase();
+  let best = null;
+  let bestScore = 0;
+  let bestHit = '';
+  for (const rule of REPLY_RULES) {
+    let score = 0;
+    let hit = '';
+    for (const w of rule.words) {
+      if (t.includes(w.toLowerCase())) {
+        score += 1;
+        if (!hit) hit = w;
+      }
+    }
+    if (score > bestScore) { best = rule; bestScore = score; bestHit = hit; }
+  }
+  const pool = best ? best.lines : REPLY_FALLBACK;
+  const avoid = chatStore().lastReply;
+  const filtered = pool.filter(l => l !== avoid);
+  const list = filtered.length ? filtered : pool;
+  const picked = list[Math.floor(Math.random() * list.length)];
+  let out = picked;
+  if (bestHit) {
+    out = out.replace(/\{hit는\}/g, josa(bestHit, '은', '는'))
+      .replace(/\{hit가\}/g, josa(bestHit, '이', '가'))
+      .replace(/\{hit\}/g, bestHit);
+  } else {
+    out = out.replace(/\{hit[가는]*\}/g, '그거');
+  }
+  chatStore().lastReply = out;
+  return { text: out, tag: best ? best.key : 'free' };
+}
+
+function sendChat(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  pushChat('user', text);
+  const reply = makeReply(text);
+  return pushChat('reply', reply.text, reply.tag);
+}
+
+const hhmm = iso => {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+/* 메시지 시각은 ISO(UTC)로 저장하므로 날짜 구분·오늘 판정은 이 기기 시간대로 바꿔서 본다 */
+const localYmdOf = iso => {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '' : ymd(d);
+};
+
+function renderChat() {
+  const log = $('#chatLog');
+  if (!log) return;
+  const msgs = chatStore().messages;
+  if (!msgs.length) {
+    log.innerHTML = '<p class="chat-empty">아직 대화가 없어요.<br>잠시 기다리거나 <b>한 마디 더</b>를 눌러 보세요.</p>';
+    return;
+  }
+  let html = '';
+  let lastDate = '';
+  for (const m of msgs) {
+    const ds = localYmdOf(m.at);
+    if (ds && ds !== lastDate) {
+      html += `<div class="chat-day">${fmtDate(ds)}</div>`;
+      lastDate = ds;
+    }
+    const mine = m.role === 'user';
+    html += `<div class="chat-row ${mine ? 'me' : 'them'}${m.role === 'nudge' ? ' nudge' : ''}">`
+      + (mine ? '' : `<span class="chat-ava" aria-hidden="true">${CHAT_FACE_SVG}</span>`)
+      + `<div class="chat-bubble"><span class="chat-text">${esc(m.text)}</span>`
+      + `<span class="chat-time">${hhmm(m.at)}</span></div></div>`;
+  }
+  log.innerHTML = html;
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderNudgeBubble() {
+  const el = $('#nudgeBubble');
+  if (!el) return;
+  const m = latestChatMsg('nudge');
+  const fresh = !!(m && localYmdOf(m.at) === todayStr());
+  const txt = $('#nudgeText');
+  if (!fresh) {
+    el.hidden = true;
+    el.classList.remove('show');
+    return;
+  }
+  if (txt && txt.textContent !== m.text) txt.textContent = m.text;
+  el.hidden = false;
+  el.setAttribute('aria-label', `캐릭터: ${m.text} — 눌러서 1:1 대화로`);
+  requestAnimationFrame(() => el.classList.add('show'));
+}
+
+/* 말풍선 → Diet · 대화 서브탭 */
+function openChatView() {
+  dietTab = 'chat';
+  openView('diet');
+  const log = $('#chatLog');
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+$('#nudgeBubble').addEventListener('click', openChatView);
+
+$('#chatForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ta = $('#chatInput');
+  const text = ta.value.trim();
+  if (!text) { ta.focus(); return; }
+  sendChat(text);
+  ta.value = '';
+});
+
+$('#chatQuick').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-quick]');
+  if (!chip) return;
+  sendChat(chip.dataset.quick);
+});
+
+$('#chatMore').addEventListener('click', () => {
+  addNudge({});
+  const log = $('#chatLog');
+  if (log) log.scrollTop = log.scrollHeight;
+});
+
+/* 데스크톱에서만 Enter 로 전송 (모바일은 줄바꿈·한글 조합 보호) */
+$('#chatInput').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  if (!window.matchMedia('(min-width: 900px)').matches) return;
+  e.preventDefault();
+  $('#chatForm').requestSubmit();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) nudgeTick();
+});
+
+let nudgeTimer = null;
+function startNudgeClock() {
+  clearInterval(nudgeTimer);
+  nudgeTimer = setInterval(() => { nudgeTick(); }, 60 * 1000);
+}
+
+/* =========================================================
    ☁️ 기기 간 자동 동기화 (비공개 GitHub Gist)
    ---------------------------------------------------------
    - 서재 기록(state)만 비공개 Gist 에 올린다.
@@ -2077,7 +2616,7 @@ const tsOf = iso => {
   return isFinite(t) ? t : 0;
 };
 const remoteIsNewer = remote => tsOf(remote && remote.updatedAt) > tsOf(state.updatedAt);
-const isLocalPristine = () => localStorage.getItem(STORE_KEY) === null;
+const isLocalPristine = () => !localTouch;
 const SYNC_LABELS = { off: '연결 안 됨', idle: '연결됨', syncing: '동기화 중', ok: '동기화됨', error: '동기화 오류', offline: '오프라인' };
 
 function saveSync() {
@@ -2223,6 +2762,7 @@ function parseRemote(text) {
   const next = emptyState();
   for (const k of SYNC_ARRAYS) next[k] = Array.isArray(data[k]) ? data[k] : [];
   next.cycle = normalizeCycle(data.cycle);
+  next.dietChat = normalizeChat(data.dietChat);
   next.seeded = data.seeded !== false;
   next.updatedAt = typeof data.updatedAt === 'string' ? data.updatedAt : null;
   return next;
@@ -2559,6 +3099,7 @@ $('#importFile').addEventListener('change', (e) => {
         if (Array.isArray(data[k])) next[k] = data[k];
       }
       next.cycle = normalizeCycle(data.cycle);
+      next.dietChat = normalizeChat(data.dietChat);
       state = next;
       save();
       renderAll();
@@ -2670,6 +3211,7 @@ function renderAll() {
   renderLinks();
   renderDiet();
   renderNote();
+  renderNudgeBubble();
   updateBadges();
 }
 
@@ -2677,6 +3219,10 @@ renderAll();
 openView('room');
 room.start();
 initSync();
+
+/* 2~3시간마다 책상 앞 캐릭터가 한 마디 — 처음 열 때도 한 번 확인한다 */
+nudgeTick();
+startNudgeClock();
 
 // 서비스 워커
 if ('serviceWorker' in navigator) {

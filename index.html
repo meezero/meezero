@@ -63,7 +63,7 @@
   <main class="main">
     <section class="stage-wrap">
       <div class="stage" id="stage">
-        <canvas id="room" width="160" height="176" role="img" aria-label="따뜻한 월넛 서재 방. 책상, 달력, 아이디어 보드, 벽걸이 수납장, 창문, Diet 테이블과 디지털 체중계, 브라운관 TV, 곰인형이 있어요."></canvas>
+        <canvas id="room" width="160" height="176" role="img" aria-label="따뜻한 월넛 서재 방. 책상 앞 캐릭터, 달력, 아이디어 보드, 벽걸이 수납장, 창문, Diet 테이블과 디지털 체중계, 브라운관 TV, 곰인형이 있어요."></canvas>
 
         <div class="hotspots" id="hotspots">
           <button class="hotspot hs-link" data-view="links" aria-label="SNS 열기">
@@ -94,8 +94,13 @@
         </div>
 
         <div class="bubble" id="bubble" role="status" aria-live="polite"></div>
+
+        <!-- 책상 앞 캐릭터 머리 위 팩폭 말풍선 — 누르면 Diet · 1:1 대화로 -->
+        <button class="nudge-bubble" id="nudgeBubble" type="button" hidden aria-label="캐릭터 말풍선 — 눌러서 1:1 대화로">
+          <span class="nudge-text" id="nudgeText"></span>
+        </button>
       </div>
-      <p class="stage-hint" id="stageHint">오브젝트를 누르면 열려요 · 곰인형도 눌러 보세요 🧸</p>
+      <p class="stage-hint" id="stageHint">오브젝트를 누르면 열려요 · 캐릭터 말풍선을 누르면 1:1 대화 🧸</p>
     </section>
 
     <aside class="side">
@@ -380,6 +385,7 @@
           <button class="chip" data-dtab="menu" role="tab" aria-selected="false" aria-controls="dietMenuPane">메뉴판</button>
           <button class="chip" data-dtab="weight" role="tab" aria-selected="false" aria-controls="dietWeightPane">체중 <b>0</b></button>
           <button class="chip" data-dtab="cycle" role="tab" aria-selected="false" aria-controls="dietCyclePane">호르몬</button>
+          <button class="chip" data-dtab="chat" role="tab" aria-selected="false" aria-controls="dietChatPane">대화</button>
         </div>
 
         <!-- ---------- 식단 ---------- -->
@@ -574,6 +580,31 @@
           <ul class="list cycle-list" id="cycleList"></ul>
           <p class="empty" id="cycleEmpty" hidden>아직 기록한 주기가 없어요. 위에서 시작일을 한 번 적어 볼까요?</p>
           <p class="cycle-note">예상 주기와 단계는 설정한 주기 길이로 계산한 참고값이에요. 실제 주기는 몸 상태에 따라 달라질 수 있어요.</p>
+        </div>
+
+        <!-- ---------- 1:1 대화 ---------- -->
+        <div class="diet-pane" id="dietChatPane" role="tabpanel" aria-labelledby="dietChatTitle" hidden>
+          <div class="pane-head">
+            <h3 id="dietChatTitle">1:1 대화</h3>
+            <p>책상 앞 캐릭터가 2~3시간마다 한 마디씩 건네요. 억울하면 바로 반박하세요. 기록한 식단·체중·호르몬 주기를 보고 골라서 긁어요.</p>
+          </div>
+
+          <div class="chat-log" id="chatLog" role="log" aria-live="polite" aria-label="캐릭터와의 대화"></div>
+
+          <div class="chips chat-quick" id="chatQuick" role="group" aria-label="빠른 반박">
+            <button type="button" class="chip" data-quick="아니거든">아니거든</button>
+            <button type="button" class="chip" data-quick="곰탕 먹었거든">곰탕 먹었거든</button>
+            <button type="button" class="chip" data-quick="물만 마셨거든">물만 마셨거든</button>
+            <button type="button" class="chip" data-quick="배고파서 참는 중이야">참는 중이야</button>
+          </div>
+
+          <form class="chat-form" id="chatForm">
+            <textarea id="chatInput" rows="2" maxlength="300" placeholder="반박을 적어 주세요 (예: 오늘은 곰탕 먹었거든)" aria-label="반박 입력"></textarea>
+            <div class="chat-actions">
+              <button type="button" class="pix-btn ghost tiny" id="chatMore">한 마디 더</button>
+              <button type="submit" class="pix-btn accent">반박하기</button>
+            </div>
+          </form>
         </div>
       </div>
     </div>
