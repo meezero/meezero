@@ -55,6 +55,7 @@ const CROSS_SVG = `<svg viewBox="0 0 16 16" width="12" height="12" shape-renderi
 const emptyState = () => ({
   version: 1,
   seeded: true,
+  updatedAt: null,
   todos: [],
   events: [],
   shopping: [],
@@ -83,6 +84,7 @@ function sampleState() {
   return {
     version: 1,
     seeded: true,
+    updatedAt: new Date().toISOString(),
     links: defaultLinks(),
     meals: [],
     weights: [],
@@ -153,6 +155,7 @@ function loadState() {
       if (Array.isArray(parsed[k])) safe[k] = parsed[k];
     }
     safe.seeded = parsed.seeded !== false;
+    safe.updatedAt = typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null;
     return safe;
   } catch (e) {
     console.warn('저장된 기록을 읽지 못했어요.', e);
@@ -162,12 +165,20 @@ function loadState() {
 
 let state = loadState();
 
-function save() {
+/* 저장할 때마다 updatedAt(ISO)을 남겨 로컬·원격 Gist 의 최신본을 비교한다.
+   fromRemote: 동기화로 받아온 기록을 그대로 덮어쓸 때 (타임스탬프를 새로 찍지 않고 푸시도 하지 않음) */
+function save(opts) {
+  const fromRemote = !!(opts && opts.fromRemote);
+  if (!fromRemote) state.updatedAt = new Date().toISOString();
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
   } catch (e) {
     console.warn(e);
     showToast('저장 공간이 가득 찼어요. 썸네일을 줄이거나 백업 후 정리해 주세요.');
+  }
+  if (!fromRemote) {
+    syncDirty = true;
+    schedulePush();
   }
 }
 
@@ -1484,10 +1495,507 @@ $('#weightEditForm').addEventListener('submit', (e) => {
 });
 
 /* =========================================================
+   ☁️ 기기 간 자동 동기화 (비공개 GitHub Gist)
+   ---------------------------------------------------------
+   - 서재 기록(state)만 비공개 Gist 에 올린다.
+   - 토큰·Gist ID 는 SYNC_KEY 에만 보관해 백업 JSON·공개 저장소와 섞이지 않는다.
+   ========================================================= */
+const SYNC_KEY = 'walnut-pixel-sync-v1';
+const PRE_SYNC_KEY = 'walnut-pixel-library-v1.pre-sync';
+const GIST_FILE = 'walnut-pixel-library.json';
+const GH_API = 'https://api.github.com';
+const PUSH_DELAY = 1200;      // 저장 후 올리기까지 디바운스
+const PULL_COOLDOWN = 8000;   // 탭 복귀·포커스 시 확인 최소 간격
+const SYNC_ARRAYS = ['todos', 'events', 'shopping', 'ideas', 'videos', 'meals', 'weights', 'menus', 'links'];
+
+class SyncError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'SyncError';
+    this.code = code;
+  }
+}
+
+function emptySync() {
+  return { token: '', gistId: '', lastSyncAt: null, lastPullAt: 0, deviceId: uid() };
+}
+
+function loadSync() {
+  try {
+    const raw = localStorage.getItem(SYNC_KEY);
+    if (!raw) return emptySync();
+    const p = JSON.parse(raw) || {};
+    return {
+      token: typeof p.token === 'string' ? p.token : '',
+      gistId: typeof p.gistId === 'string' ? p.gistId : '',
+      lastSyncAt: typeof p.lastSyncAt === 'string' ? p.lastSyncAt : null,
+      lastPullAt: Number(p.lastPullAt) || 0,
+      deviceId: typeof p.deviceId === 'string' && p.deviceId ? p.deviceId : uid()
+    };
+  } catch (e) {
+    console.warn('동기화 설정을 읽지 못했어요.', e);
+    return emptySync();
+  }
+}
+
+let sync = loadSync();
+let syncStatus = 'off';       // off | idle | syncing | ok | error | offline
+let syncStatusMsg = '';
+let syncBusy = false;
+let syncDirty = false;
+let syncApplying = false;
+let pushTimer = null;
+let lastPullAttempt = 0;
+
+const isConnected = () => !!(sync.token && sync.gistId);
+const tsOf = iso => {
+  const t = Date.parse(iso || '');
+  return isFinite(t) ? t : 0;
+};
+const remoteIsNewer = remote => tsOf(remote && remote.updatedAt) > tsOf(state.updatedAt);
+const isLocalPristine = () => localStorage.getItem(STORE_KEY) === null;
+const SYNC_LABELS = { off: '연결 안 됨', idle: '연결됨', syncing: '동기화 중', ok: '동기화됨', error: '동기화 오류', offline: '오프라인' };
+
+function saveSync() {
+  try {
+    localStorage.setItem(SYNC_KEY, JSON.stringify(sync));
+  } catch (e) {
+    console.warn('동기화 설정을 저장하지 못했어요.', e);
+  }
+}
+
+function fmtWhen(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const h24 = d.getHours();
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${h24 < 12 ? '오전' : '오후'} ${h24 % 12 || 12}:${pad2(d.getMinutes())}`;
+}
+
+function setSyncStatus(next, msg) {
+  syncStatus = next;
+  if (typeof msg === 'string') syncStatusMsg = msg;
+  else if (next !== 'error' && next !== 'offline') syncStatusMsg = '';
+  renderSyncUI();
+}
+
+function markSynced() {
+  sync.lastSyncAt = new Date().toISOString();
+  sync.lastPullAt = Date.now();
+  saveSync();
+  setSyncStatus('ok');
+}
+
+function renderSyncUI() {
+  const connected = isConnected();
+  const pill = $('#syncPill');
+  if (pill) {
+    const label = SYNC_LABELS[syncStatus] || '';
+    pill.hidden = !(connected && syncStatus !== 'off');
+    pill.classList.toggle('is-syncing', syncStatus === 'syncing');
+    pill.classList.toggle('is-error', syncStatus === 'error');
+    pill.classList.toggle('is-offline', syncStatus === 'offline');
+    pill.classList.toggle('is-ok', syncStatus === 'ok' || syncStatus === 'idle');
+    const txt = pill.querySelector('.sync-pill-text');
+    if (txt) txt.textContent = label;
+    pill.setAttribute('aria-label', `동기화 상태: ${label}${syncStatusMsg ? ' — ' + syncStatusMsg : ''}`);
+    pill.title = syncStatusMsg || (syncStatus === 'ok' && sync.lastSyncAt ? `마지막 ${fmtWhen(sync.lastSyncAt)}` : label);
+  }
+
+  const box = $('#syncStatusText');
+  if (box) {
+    let text = '';
+    let cls = '';
+    if (!connected) text = '연결되지 않음 · 지금은 이 기기에만 저장돼요.';
+    else if (syncStatus === 'syncing') text = '동기화 중…';
+    else if (syncStatus === 'error') { text = `오류 · ${syncStatusMsg}`; cls = ' is-error'; }
+    else if (syncStatus === 'offline') { text = '오프라인 · 온라인이 되면 자동으로 맞춰요.'; cls = ' is-offline'; }
+    else if (sync.lastSyncAt) { text = `동기화됨 · 마지막 ${fmtWhen(sync.lastSyncAt)}`; cls = ' is-ok'; }
+    else text = '연결됨 · 동기화를 기다리는 중이에요.';
+    box.textContent = text;
+    box.className = 'sync-status' + cls;
+  }
+
+  const pullBtn = $('#btnSyncPull');
+  const pushBtn = $('#btnSyncPush');
+  const discBtn = $('#btnSyncDisconnect');
+  const copyBtn = $('#syncGistCopy');
+  if (pullBtn) pullBtn.disabled = !connected;
+  if (pushBtn) pushBtn.disabled = !connected;
+  if (discBtn) discBtn.hidden = !connected;
+  if (copyBtn) copyBtn.disabled = !sync.gistId;
+  const restoreBtn = $('#btnSyncRestore');
+  if (restoreBtn) {
+    let hasBackup = false;
+    try { hasBackup = !!localStorage.getItem(PRE_SYNC_KEY); } catch (e) { /* 저장소 접근 실패 */ }
+    restoreBtn.hidden = !hasBackup;
+  }
+}
+
+function handleSyncError(e, opts) {
+  const o = opts || {};
+  const msg = (e && e.message) ? e.message : '동기화에 실패했어요.';
+  console.warn('동기화 실패', e);
+  if (e && e.code === 'network') {
+    setSyncStatus('offline', msg);
+    return;
+  }
+  setSyncStatus('error', msg);
+  if (!o.silent && !o.auto) showToast(msg);
+}
+
+/* GitHub REST API — 캐시를 타지 않도록 no-store 로 항상 새로 확인한다 */
+async function ghRequest(path, init) {
+  const opts = init || {};
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'Authorization': `Bearer ${sync.token}`
+  };
+  if (opts.body) headers['Content-Type'] = 'application/json';
+  let res;
+  try {
+    res = await fetch(GH_API + path, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body,
+      cache: 'no-store',
+      credentials: 'omit'
+    });
+  } catch (e) {
+    throw new SyncError('network', '네트워크에 연결하지 못했어요. 연결된 뒤 다시 시도해 주세요.');
+  }
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const j = await res.json();
+      if (j && j.message) detail = String(j.message);
+    } catch (e) { /* 본문 없음 */ }
+    const known = {
+      401: '토큰이 올바르지 않거나 만료됐어요 (401).',
+      403: '권한이 없거나 호출 한도를 넘었어요 (403). 토큰에 gist 권한이 있는지 확인해 주세요.',
+      404: 'Gist를 찾을 수 없어요 (404). Gist ID를 확인해 주세요.',
+      422: 'Gist 요청을 처리하지 못했어요 (422).'
+    };
+    throw new SyncError(res.status, `${known[res.status] || `GitHub 응답 오류 (${res.status}).`}${detail ? ' ' + detail : ''}`);
+  }
+  try {
+    return await res.json();
+  } catch (e) {
+    return null;
+  }
+}
+
+/* Gist 파일 내용 → 서재 state (형식이 다르면 데이터를 건드리지 않는다) */
+function parseRemote(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new SyncError('format', 'Gist 안의 파일을 읽지 못했어요. 서재 백업 형식이 아니에요.');
+  }
+  if (!data || typeof data !== 'object') throw new SyncError('format', 'Gist 안의 파일이 서재 백업 형식이 아니에요.');
+  if (!SYNC_ARRAYS.some(k => Array.isArray(data[k]))) throw new SyncError('format', 'Gist 안의 파일이 서재 백업 형식이 아니에요.');
+  const next = emptyState();
+  for (const k of SYNC_ARRAYS) next[k] = Array.isArray(data[k]) ? data[k] : [];
+  next.seeded = data.seeded !== false;
+  next.updatedAt = typeof data.updatedAt === 'string' ? data.updatedAt : null;
+  return next;
+}
+
+async function gistState(gist) {
+  const file = gist && gist.files ? gist.files[GIST_FILE] : null;
+  if (!file) return null;
+  let content = typeof file.content === 'string' ? file.content : '';
+  if (file.truncated && file.raw_url) {
+    try {
+      const raw = await fetch(file.raw_url, { cache: 'no-store', headers: { 'Authorization': `Bearer ${sync.token}` } });
+      if (raw.ok) content = await raw.text();
+    } catch (e) {
+      throw new SyncError('network', 'Gist 파일을 내려받지 못했어요. 연결된 뒤 다시 시도해 주세요.');
+    }
+  }
+  if (!content.trim()) return null;
+  return parseRemote(content);
+}
+
+async function createGist() {
+  state.updatedAt = new Date().toISOString();
+  save({ fromRemote: true });
+  return ghRequest('/gists', {
+    method: 'POST',
+    body: JSON.stringify({
+      description: 'walnut-pixel-library · 월넛 픽셀 서재 자동 동기화',
+      public: false,
+      files: { [GIST_FILE]: { content: JSON.stringify(state) } }
+    })
+  });
+}
+
+/* 원격 기록 반영 — 이전 이 기기 기록은 첫 반영 때 한 번만 따로 보관한다 */
+function applyRemote(remote) {
+  if (JSON.stringify(state) === JSON.stringify(remote)) {
+    if (remote.updatedAt) {
+      state.updatedAt = remote.updatedAt;
+      save({ fromRemote: true });
+    }
+    return false;
+  }
+  try {
+    if (!localStorage.getItem(PRE_SYNC_KEY) && localStorage.getItem(STORE_KEY)) {
+      localStorage.setItem(PRE_SYNC_KEY, JSON.stringify(state));
+    }
+  } catch (e) {
+    console.warn(e);
+  }
+  syncApplying = true;
+  state = remote;
+  save({ fromRemote: true });
+  syncApplying = false;
+  syncDirty = false;
+  renderAll();
+  return true;
+}
+
+function schedulePush() {
+  if (!isConnected() || syncApplying) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => { pushNow({ silent: true }); }, PUSH_DELAY);
+}
+
+async function pushNow(opts) {
+  const o = opts || {};
+  if (!isConnected()) {
+    if (!o.silent) showToast('먼저 토큰과 Gist ID를 연결해 주세요');
+    return false;
+  }
+  if (syncBusy) return false;
+  if (!navigator.onLine) {
+    syncDirty = true;
+    setSyncStatus('offline');
+    return false;
+  }
+  clearTimeout(pushTimer);
+  syncBusy = true;
+  setSyncStatus('syncing');
+  try {
+    state.updatedAt = new Date().toISOString();
+    save({ fromRemote: true });
+    await ghRequest(`/gists/${encodeURIComponent(sync.gistId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ files: { [GIST_FILE]: { content: JSON.stringify(state) } } })
+    });
+    syncDirty = false;
+    markSynced();
+    if (!o.silent) showToast('서재 기록을 Gist에 올렸어요');
+    return true;
+  } catch (e) {
+    handleSyncError(e, o);
+    return false;
+  } finally {
+    syncBusy = false;
+  }
+}
+
+async function pullNow(opts) {
+  const o = opts || {};
+  if (!isConnected()) {
+    if (!o.silent && !o.auto) showToast('먼저 토큰과 Gist ID를 연결해 주세요');
+    return false;
+  }
+  if (syncBusy) return false;
+  if (!navigator.onLine) {
+    setSyncStatus('offline');
+    return false;
+  }
+  if (o.auto) {
+    const now = Date.now();
+    if (now - lastPullAttempt < PULL_COOLDOWN) return false;
+    lastPullAttempt = now;
+  }
+
+  syncBusy = true;
+  setSyncStatus('syncing');
+  let action = 'same';
+  let changed = false;
+  try {
+    const gist = await ghRequest(`/gists/${encodeURIComponent(sync.gistId)}`);
+    const remote = await gistState(gist);
+    if (!remote) action = 'push';
+    else if (remoteIsNewer(remote) || isLocalPristine()) {
+      changed = applyRemote(remote);
+      action = 'pulled';
+    } else {
+      action = syncDirty ? 'push' : 'same';
+    }
+  } catch (e) {
+    syncBusy = false;
+    handleSyncError(e, o);
+    return false;
+  }
+  syncBusy = false;
+
+  if (action === 'push') return pushNow({ silent: !!o.auto || !!o.silent });
+  markSynced();
+  if (changed && !o.auto && !o.silent) showToast('Gist의 최신 기록을 불러왔어요');
+  return true;
+}
+
+async function connectSync() {
+  const tokenEl = $('#syncToken');
+  const gistEl = $('#syncGistId');
+  const token = tokenEl.value.trim();
+  const gistId = gistEl.value.trim();
+  if (!token) {
+    setSyncStatus('error', 'GitHub 토큰을 먼저 넣어 주세요.');
+    tokenEl.focus();
+    return;
+  }
+  if (/\s/.test(token)) {
+    setSyncStatus('error', '토큰에 공백이 들어 있어요. 다시 붙여 넣어 주세요.');
+    tokenEl.focus();
+    return;
+  }
+  if (gistId && !/^[A-Za-z0-9]+$/.test(gistId)) {
+    setSyncStatus('error', 'Gist ID는 영문·숫자 조합이에요.');
+    gistEl.focus();
+    return;
+  }
+  if (syncBusy) return;
+
+  sync.token = token;
+  sync.gistId = gistId;
+  saveSync();
+  syncBusy = true;
+  setSyncStatus('syncing');
+  try {
+    if (!gistId) {
+      /* 첫 기기: 토큰만 있으면 비공개 Gist 를 만들어 ID 를 자동 저장한다 */
+      const created = await createGist();
+      if (!created || !created.id) throw new SyncError('format', 'Gist를 만들었지만 ID를 받지 못했어요. 다시 시도해 주세요.');
+      sync.gistId = created.id;
+      gistEl.value = created.id;
+      saveSync();
+      syncDirty = false;
+      markSynced();
+      showToast('비공개 Gist를 만들었어요. 다른 기기에는 이 Gist ID를 넣어 주세요.');
+      return;
+    }
+
+    /* 두 번째 기기: 원격을 먼저 확인하고 더 최신인 쪽을 남긴다 */
+    const remote = await gistState(await ghRequest(`/gists/${encodeURIComponent(gistId)}`));
+    if (remote && !isLocalPristine() && !remoteIsNewer(remote)) {
+      syncBusy = false;
+      await pushNow({});
+      return;
+    }
+    if (remote) {
+      const changed = applyRemote(remote);
+      markSynced();
+      showToast(changed ? 'Gist의 기록을 이 기기에 불러왔어요' : '이미 같은 기록이에요');
+      return;
+    }
+    syncBusy = false;
+    await pushNow({});
+  } catch (e) {
+    handleSyncError(e, {});
+  } finally {
+    syncBusy = false;
+  }
+}
+
+/* 동기화로 기록을 덮어쓰기 전, 이 기기에 있던 기록을 한 번만 따로 보관해 두고 되살린다 */
+function restorePreSync() {
+  let raw = null;
+  try { raw = localStorage.getItem(PRE_SYNC_KEY); } catch (e) { /* 접근 실패 */ }
+  if (!raw) { showToast('되살릴 기록이 없어요'); renderSyncUI(); return; }
+  if (!window.confirm('동기화 전에 이 기기에 있던 기록으로 되돌릴까요?\n지금 화면의 기록이 바뀌고, Gist에는 자동으로 올리지 않아요.')) return;
+  let next;
+  try {
+    next = parseRemote(raw);
+  } catch (e) {
+    showToast('되살릴 기록을 읽지 못했어요');
+    return;
+  }
+  next.updatedAt = new Date().toISOString();
+  state = next;
+  save({ fromRemote: true });
+  syncDirty = false;
+  renderAll();
+  showToast('동기화 전 기록으로 되돌렸어요. Gist에 올리려면 [올리기]를 눌러 주세요.');
+}
+
+function disconnectSync() {
+  if (!window.confirm('이 기기의 동기화 연결을 끊을까요?\nGist에 올린 기록과 이 기기의 기록은 그대로 남아요. 다시 연결하려면 토큰을 새로 넣어야 해요.')) return;
+  clearTimeout(pushTimer);
+  sync = emptySync();
+  saveSync();
+  syncDirty = false;
+  syncBusy = false;
+  $('#syncToken').value = '';
+  $('#syncGistId').value = '';
+  setSyncStatus('off');
+  showToast('동기화 연결을 끊었어요');
+}
+
+function initSync() {
+  if (sync.token) $('#syncToken').value = sync.token;
+  if (sync.gistId) $('#syncGistId').value = sync.gistId;
+  setSyncStatus(isConnected() ? 'idle' : 'off');
+  if (isConnected()) pullNow({ auto: true });
+}
+
+$('#syncTokenToggle').addEventListener('click', () => {
+  const el = $('#syncToken');
+  const btn = $('#syncTokenToggle');
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  btn.textContent = show ? '숨기기' : '보기';
+  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+  btn.setAttribute('aria-label', show ? '토큰 숨기기' : '토큰 보기');
+});
+
+$('#syncGistCopy').addEventListener('click', async () => {
+  const id = ($('#syncGistId').value || sync.gistId || '').trim();
+  if (!id) { showToast('복사할 Gist ID가 아직 없어요'); return; }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(id);
+    } else {
+      const el = $('#syncGistId');
+      el.select();
+      document.execCommand('copy');
+    }
+    showToast('Gist ID를 복사했어요');
+  } catch (e) {
+    showToast('복사하지 못했어요. 입력칸을 길게 눌러 복사해 주세요.');
+  }
+});
+
+$('#btnSyncConnect').addEventListener('click', connectSync);
+$('#btnSyncPull').addEventListener('click', () => { pullNow({}); });
+$('#btnSyncPush').addEventListener('click', () => { pushNow({}); });
+$('#btnSyncDisconnect').addEventListener('click', disconnectSync);
+$('#btnSyncRestore').addEventListener('click', restorePreSync);
+
+/* 자동 확인: 앱 시작 · 탭 복귀(focus/visibilitychange) · 네트워크 복구 */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !isConnected()) return;
+  pullNow({ auto: true });
+});
+window.addEventListener('focus', () => {
+  if (isConnected()) pullNow({ auto: true });
+});
+window.addEventListener('online', () => {
+  if (!isConnected()) return;
+  lastPullAttempt = 0;
+  pullNow({ auto: true });
+});
+
+/* =========================================================
    설정 · 백업
    ========================================================= */
 $('#btnSettings').addEventListener('click', () => {
   updateBadges();
+  renderSyncUI();
   openModal($('#settingsModal'));
 });
 
@@ -1637,6 +2145,7 @@ function renderAll() {
 renderAll();
 openView('room');
 room.start();
+initSync();
 
 // 서비스 워커
 if ('serviceWorker' in navigator) {

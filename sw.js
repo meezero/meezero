@@ -1,5 +1,5 @@
 /* 월넛 픽셀 서재 — 오프라인 캐시 서비스 워커 */
-const VERSION = 'walnut-v7';
+const VERSION = 'walnut-v8';
 const SHELL_CACHE = `${VERSION}-shell`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
@@ -35,9 +35,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
-
   const url = new URL(req.url);
+
+  // ☁️ GitHub API(비공개 Gist 동기화)는 캐시하거나 가로채지 않고 네트워크로 직통
+  if (url.hostname === 'api.github.com') return;
+
+  if (req.method !== 'GET') return;
 
   // 유튜브 썸네일 등 외부 이미지: 캐시 우선 (최대 60개)
   if (url.hostname.endsWith('ytimg.com') || url.hostname.endsWith('youtube.com') || /\.(png|jpe?g|webp|gif)$/i.test(url.pathname)) {

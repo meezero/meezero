@@ -2,7 +2,8 @@
 
 MOTHER 3 같은 탑다운 도트 감성의 **따뜻한 월넛·우드 픽셀 서재** PWA.
 방 안의 오브젝트를 누르면 할 일 · 일정 · 장보기 · 아이디어 · 영상 링크가 열립니다.
-모든 기록은 이 기기 브라우저(`localStorage`)에만 저장되고, 서버로는 아무것도 보내지 않습니다.
+기록은 기본적으로 이 기기 브라우저(`localStorage`)에만 저장됩니다. ⚙️에서 **☁️ 비공개 GitHub Gist 동기화**를 연결하면
+서재 기록만 본인의 비공개 Gist(`public: false`)에 올라가 아이폰·아이패드가 자동으로 맞춰집니다.
 
 ## 실행
 
@@ -19,7 +20,7 @@ GitHub Pages처럼 하위 경로(`/pixel-office/`)에서 열려도 되도록 모
 - 저장소: `meezero/meezero` (Public) — <https://github.com/meezero/meezero>
 - 주소: <https://meezero.github.io/meezero/>
 - Pages 소스 브랜치: `gh-pages` (루트 `/`). 내용을 고칠 때는 `main`에 커밋한 뒤 `gh-pages`에도 함께 push합니다.
-- 정적 파일만 올라갑니다. 기록은 방문자 브라우저의 `localStorage`에만 저장되고 서버로 전송되는 값은 없습니다.
+- 정적 파일만 올라갑니다. 기록은 방문자 브라우저의 `localStorage`에 저장되고, ☁️ 동기화를 직접 연결한 경우에만 본인 Gist(`api.github.com`)로 전송됩니다. 토큰·Gist ID 는 백업 파일에 넣지 않습니다.
 
 ## 아이폰에 앱처럼 설치
 
@@ -46,7 +47,9 @@ GitHub Pages처럼 하위 경로(`/pixel-office/`)에서 열려도 되도록 모
 - `make_icons.py` — 앱 아이콘 생성(PIL)
 - `shoot.py` — 헤드리스 크롬 상호작용 검수
 - `shoot_final.py` — 검수 스크린샷 촬영
-- `verify_subpath.py` — `/pixel-office/` 서브패스 검수(서비스 워커·매니페스트·오프라인·2×2 피드)
+- `verify_subpath.py` — `/pixel-office/` 서브패스 검수(서비스 워커·매니페스트·오프라인·2×2 피드·설정 동기화 섹션)
+- `verify_sync.py` — 가짜 GitHub API 로 ☁️ Gist 동기화 검수(첫 기기 생성·자동 업로드·두 번째 기기 내려받기·오프라인·401·유출 여부)
+- `verify_live.py` — 배포된 실사이트 검수
 
 ## 기능
 
@@ -58,6 +61,7 @@ GitHub Pages처럼 하위 경로(`/pixel-office/`)에서 열려도 되도록 모
 - **SNS** 왼쪽 벽 수납장을 누르면 네이버 블로그 · 워드프레스 · 네이버 메일로 이동. 주소는 연필 버튼으로 바꿀 수 있고 이 기기에만 저장됩니다(기본값은 일반 주소만).
 - **식단 · 체중 기록** 저탄고지 메뉴판 · `오늘 뭐 먹지?` 뽑기 · 원탭 담기 · 체중 추이 그래프. 방 안 디지털 체중계 LCD에는 **가장 최근 기록한 체중**이 떠 있고, 기록이 없으면 `--.-`로 비어 있습니다. 체중을 넣거나 고치거나 지우면 방으로 돌아왔을 때 바로 바뀝니다.
 - **백업** 설정(⚙️)에서 JSON 내보내기 / 가져오기 / 전체 초기화
+- **☁️ 기기 간 자동 동기화** 설정에서 GitHub 토큰(`gist` 권한)만 넣고 `연결 및 동기화`를 누르면 비공개 Gist 를 새로 만들고, 다른 기기에는 같은 토큰과 그 Gist ID 를 넣으면 기록이 맞춰집니다. 저장하면 1.2초 뒤 자동 업로드, 앱으로 돌아오거나 네트워크가 복구되면 최신본을 확인합니다. 상단 바의 작은 구름 표시가 동기화 상태(동기화 중/됨/오류)를 보여 줍니다.
 - **곰인형 3마리**를 누르면 짧은 픽셀 말풍선 대사와 통통 튀는 애니메이션
 
 ## 데이터
@@ -65,8 +69,10 @@ GitHub Pages처럼 하위 경로(`/pixel-office/`)에서 열려도 되도록 모
 `localStorage` 키 `walnut-pixel-library-v1`:
 
 ```json
-{ "version": 1, "todos": [], "events": [], "shopping": [], "ideas": [], "videos": [], "meals": [], "weights": [], "menus": [], "links": [] }
+{ "version": 1, "updatedAt": "2026-11-29T03:00:00.000Z", "todos": [], "events": [], "shopping": [], "ideas": [], "videos": [], "meals": [], "weights": [], "menus": [], "links": [] }
 ```
 
+`updatedAt` 은 저장할 때마다 갱신되는 ISO 시각으로, 로컬과 Gist 중 더 최신본을 고를 때 씁니다.
+동기화 자격 증명은 별도 키 `walnut-pixel-sync-v1`(`token`, `gistId`, `lastSyncAt`)에만 들어가고 서재 기록 JSON·백업 파일에는 포함되지 않습니다.
 첫 방문에는 예시 데이터가 들어가고, 설정에서 초기화하면 빈 서재로 시작합니다.
 썸네일은 최대 640px JPEG(품질 0.72)로 압축해 저장합니다.

@@ -35,6 +35,16 @@
     </div>
     <div class="topbar-right">
       <span class="today-label" id="todayLabel"></span>
+      <button class="sync-pill" id="syncPill" type="button" hidden aria-label="동기화 상태: 연결 안 됨" title="동기화 상태">
+        <svg viewBox="0 0 16 16" width="14" height="14" shape-rendering="crispEdges" aria-hidden="true">
+          <rect x="8" y="3" width="4" height="2" fill="currentColor"/>
+          <rect x="4" y="4" width="5" height="2" fill="currentColor"/>
+          <rect x="3" y="6" width="10" height="2" fill="currentColor"/>
+          <rect x="2" y="8" width="12" height="3" fill="currentColor"/>
+          <rect x="4" y="11" width="8" height="1" fill="currentColor"/>
+        </svg>
+        <span class="sync-pill-text">동기화됨</span>
+      </button>
       <button class="icon-btn" id="btnSettings" aria-label="설정" title="설정">
         <svg viewBox="0 0 16 16" width="18" height="18" shape-rendering="crispEdges" aria-hidden="true">
           <rect x="6" y="1" width="4" height="2" fill="currentColor"/>
@@ -663,7 +673,42 @@
   <div class="modal" id="settingsModal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
       <h2 id="settingsTitle">서재 설정</h2>
-      <p class="modal-note">모든 기록은 이 기기 브라우저(localStorage)에만 저장돼요. 백업 파일을 따로 받아 두면 기기를 바꿔도 되살릴 수 있어요.</p>
+      <p class="modal-note">모든 기록은 이 기기 브라우저(localStorage)에 저장되고, 아래 ☁️ 동기화를 연결하면 비공개 Gist로 아이폰·아이패드가 자동으로 맞춰져요.</p>
+
+      <section class="sync-box" aria-labelledby="syncHead">
+        <h3 id="syncHead">☁️ 기기 간 자동 동기화 <span>비공개 Gist</span></h3>
+        <p class="sync-desc">서재 기록만 비공개 Gist에 올라가요. 토큰과 Gist ID는 이 기기에만 저장되고 JSON 백업 파일에는 들어가지 않아요.</p>
+
+        <div class="field">
+          <span>GitHub 토큰 <em>· gist 권한만 있으면 돼요</em></span>
+          <div class="sync-input-row">
+            <input id="syncToken" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ghp_..." maxlength="255" aria-label="GitHub 토큰">
+            <button type="button" class="pix-btn ghost tiny" id="syncTokenToggle" aria-pressed="false" aria-label="토큰 보기">보기</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span>Gist ID <em>· 비워 두면 새로 만들어요</em></span>
+          <div class="sync-input-row">
+            <input id="syncGistId" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="자동 생성" maxlength="64" aria-label="Gist ID">
+            <button type="button" class="pix-btn ghost tiny" id="syncGistCopy" aria-label="Gist ID 복사">복사</button>
+          </div>
+        </div>
+
+        <a class="sync-link" id="syncTokenLink" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=walnut-pixel-library" target="_blank" rel="noopener noreferrer">🔑 토큰 발급 페이지 열기 ↗</a>
+
+        <div class="sync-actions">
+          <button type="button" class="pix-btn accent" id="btnSyncConnect">연결 및 동기화</button>
+          <button type="button" class="pix-btn" id="btnSyncPull" disabled>가져오기</button>
+          <button type="button" class="pix-btn" id="btnSyncPush" disabled>올리기</button>
+          <button type="button" class="pix-btn danger" id="btnSyncDisconnect" hidden>연결 해제</button>
+        </div>
+
+        <p class="sync-status" id="syncStatusText" role="status" aria-live="polite">연결되지 않음 · 지금은 이 기기에만 저장돼요.</p>
+        <button type="button" class="pix-btn ghost tiny" id="btnSyncRestore" hidden>동기화 전 이 기기 기록 되살리기</button>
+        <p class="sync-note">다른 기기에서는 같은 토큰과 위 Gist ID를 넣고 <em>연결 및 동기화</em>를 누르면 기록이 맞춰져요. 바뀐 내용은 1.2초 뒤 자동으로 올라가고, 앱으로 돌아올 때 최신 기록을 확인해요.</p>
+      </section>
+
       <div class="settings-list">
         <button class="pix-btn" id="btnExport">JSON 백업 내보내기</button>
         <button class="pix-btn" id="btnImport">JSON 복원 가져오기</button>

@@ -120,6 +120,33 @@ button { font-family: inherit; }
 }
 .icon-btn:active { transform: translateY(2px); box-shadow: 0 0 0 #1B110B; }
 
+/* 동기화 상태 인디케이터 (연결 전에는 숨김) */
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+  font-family: var(--pixel);
+  font-size: 10px;
+  letter-spacing: .2px;
+  color: #A8C68F;
+  background: #2E2216;
+  border: 2px solid #1B110B;
+  box-shadow: 0 2px 0 #1B110B, 0 1px 0 rgba(232, 196, 140, .18) inset;
+  cursor: pointer;
+}
+.sync-pill[hidden] { display: none; }
+.sync-pill svg { display: block; }
+.sync-pill .sync-pill-text { display: none; }
+.sync-pill.is-syncing { color: var(--brass-soft); }
+.sync-pill.is-syncing svg { animation: syncPulse 1s steps(2, end) infinite; }
+.sync-pill.is-error { color: #E2836F; }
+.sync-pill.is-offline { color: #B9A184; }
+.sync-pill:active { transform: translateY(1px); box-shadow: 0 0 0 #1B110B; }
+@keyframes syncPulse { 50% { opacity: .35; } }
+
 /* ===== 메인 ===== */
 .main {
   flex: 1 1 auto;
@@ -1008,6 +1035,82 @@ select { cursor: pointer; }
 .settings-info em { font-style: normal; color: #9A6A12; font-family: var(--pixel); font-size: 11px; }
 .settings-meta { font-family: var(--pixel); font-size: 10px; color: #A08A6E; }
 
+/* ===== ☁️ 비공개 Gist 동기화 ===== */
+.sync-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #F6EBD6;
+  border: 2px solid #C0A986;
+  box-shadow: 0 2px 0 #E4D3B4 inset;
+}
+.sync-box h3 {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 12px;
+  letter-spacing: .2px;
+  color: #4A3121;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sync-box h3 span {
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 400;
+  color: #8A6E50;
+}
+.sync-box .sync-desc { margin: 0; font-size: 12px; line-height: 1.55; color: #6B5136; word-break: keep-all; }
+.sync-box .field { margin-bottom: 0; }
+.sync-input-row { display: flex; align-items: stretch; gap: 6px; }
+.sync-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  padding: 7px 8px;
+  letter-spacing: .3px;
+}
+.sync-input-row .pix-btn { flex: 0 0 auto; }
+#syncGistId { font-size: 10px; letter-spacing: 0; }
+.sync-link {
+  align-self: flex-start;
+  font-family: var(--pixel);
+  font-size: 11px;
+  color: #8A5A12;
+  text-decoration: none;
+  border-bottom: 2px dotted #C0A986;
+  padding-bottom: 1px;
+}
+.sync-link:active { color: var(--retro); }
+.sync-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#btnSyncConnect, #btnSyncDisconnect { grid-column: 1 / -1; }
+.sync-actions .pix-btn { width: 100%; padding: 8px 6px; font-size: 11px; }
+.sync-actions .pix-btn:disabled {
+  color: rgba(244, 233, 216, .78);
+  background: #B3A08A;
+  border-color: #8E775E;
+  box-shadow: 0 2px 0 rgba(74, 49, 33, .22);
+  cursor: default;
+}
+.sync-status {
+  margin: 0;
+  padding: 6px 8px;
+  font-family: var(--pixel);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #6B5136;
+  background: #EFE1C8;
+  border: 1px solid #C0A986;
+  word-break: break-word;
+}
+.sync-status.is-ok { color: #4E6B3C; border-color: #9FB68B; background: #EAF0E0; }
+.sync-status.is-error { color: #7C3A2E; border-color: #C95D4B; background: #F7E3DC; }
+.sync-status.is-offline { color: #7A6244; border-color: #C0A986; }
+.sync-box .sync-note { margin: 0; font-size: 11.5px; line-height: 1.55; color: #8A6E50; word-break: keep-all; }
+.sync-box .sync-note em { font-style: normal; color: #9A6A12; font-family: var(--pixel); font-size: 10.5px; }
+
 /* 토스트 */
 .toast {
   position: fixed;
@@ -1277,6 +1380,10 @@ select { cursor: pointer; }
   .dock-btn { font-size: 9px; gap: 2px; }
   .dock-btn svg { width: 18px; height: 18px; }
   .menu-grid { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 900px) {
+  .sync-pill .sync-pill-text { display: inline; }
 }
 
 @media (prefers-reduced-motion: reduce) {
