@@ -1846,16 +1846,19 @@ async function connectSync() {
   const gistId = gistEl.value.trim();
   if (!token) {
     setSyncStatus('error', 'GitHub 토큰을 먼저 넣어 주세요.');
+    showToast('GitHub 토큰을 먼저 넣어 주세요.');
     tokenEl.focus();
     return;
   }
   if (/\s/.test(token)) {
     setSyncStatus('error', '토큰에 공백이 들어 있어요. 다시 붙여 넣어 주세요.');
+    showToast('토큰에 공백이 들어 있어요. 다시 붙여 넣어 주세요.');
     tokenEl.focus();
     return;
   }
   if (gistId && !/^[A-Za-z0-9]+$/.test(gistId)) {
     setSyncStatus('error', 'Gist ID는 영문·숫자 조합이에요.');
+    showToast('Gist ID는 영문·숫자 조합이에요.');
     gistEl.focus();
     return;
   }

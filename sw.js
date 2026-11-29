@@ -1,5 +1,5 @@
 /* 월넛 픽셀 서재 — 오프라인 캐시 서비스 워커 */
-const VERSION = 'walnut-v8';
+const VERSION = 'walnut-v9';
 const SHELL_CACHE = `${VERSION}-shell`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
@@ -16,6 +16,31 @@ const SHELL = [
   './fonts/Galmuri11-Bold.woff2',
   './fonts/DeltaGlassKR.woff2'
 ];
+
+/* 앱 코드(HTML·JS·CSS·매니페스트)인지 — 이 파일들은 화면과 함께 최신이어야 한다 */
+function isAppCode(url) {
+  return url.pathname.endsWith('/') || /\.(html|js|css|webmanifest)$/i.test(url.pathname);
+}
+
+/* 앱 코드: 네트워크 우선. 성공하면 셸 캐시를 최신으로 갱신하고,
+   네트워크가 없으면 캐시로 연다. → html 만 새 버전, js/css 는 구버전인 엇갈림 방지
+   (브라우저 HTTP 캐시가 예전 응답을 돌려주지 않도록 no-cache 로 서버에 다시 확인한다) */
+async function networkFirst(req) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const res = await fetch(req, { cache: 'no-cache' });
+    if (res && res.ok) cache.put(req, res.clone());
+    return res;
+  } catch (e) {
+    const hit = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+    if (hit) return hit;
+    if (req.mode === 'navigate') {
+      const shell = (await caches.match('./index.html')) || (await caches.match('./'));
+      if (shell) return shell;
+    }
+    return new Response('', { status: 504, statusText: 'Offline' });
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -64,15 +89,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 문서 이동: 네트워크 우선, 실패하면 캐시된 셸
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req).catch(() => caches.match('./index.html').then(r => r || caches.match('./')))
-    );
+  // 앱 코드(화면 이동·html·js·css·매니페스트): 네트워크 우선 → 캐시 fallback
+  if (url.origin === self.location.origin && (req.mode === 'navigate' || isAppCode(url))) {
+    event.respondWith(networkFirst(req));
     return;
   }
 
-  // 나머지 같은 출처 자산: 캐시 우선 + 백그라운드 갱신
+  // 폰트(.woff2)·아이콘 등 나머지 같은 출처 자산: 캐시 우선 + 백그라운드 갱신
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(req).then((hit) => {
