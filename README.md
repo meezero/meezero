@@ -38,7 +38,7 @@ GitHub Pages처럼 하위 경로(`/pixel-office/`)에서 열려도 되도록 모
 | `styles.css` | 월넛 팔레트, 픽셀 UI, 모바일/데스크톱 레이아웃 |
 | `room.js` | 160×176 논리 픽셀 캔버스로 그리는 서재 방과 캐릭터·곰인형 애니메이션 (창문은 오른쪽 벽, 왼쪽 벽에는 SNS 수납장, 빈백과 바닥 램프) |
 | `app.js` | 데이터(localStorage 저장/백업), 보드(할 일+장보기·달력·아이디어·영상·SNS) 로직, 화면 전환 |
-| `sw.js` | 오프라인 캐시(앱 셸 + 유튜브 썸네일 런타임 캐시) |
+| `sw.js` | 오프라인 캐시 — 앱 코드(`html`·`js`·`css`·매니페스트)는 네트워크 우선(캐시는 실패 시·오프라인용), 폰트·아이콘은 캐시 우선, 유튜브 썸네일은 런타임 캐시 |
 | `manifest.webmanifest` | PWA 매니페스트(standalone, 세로 고정) |
 | `fonts/` | Galmuri11 · Galmuri11-Bold(제목·라벨), DeltaGlassKR(본문) — 한국어 웹폰트 |
 | `icons/` | `icon-192.png`, `icon-512.png` (32×32 픽셀 그리드를 확대 생성) |
@@ -50,6 +50,7 @@ GitHub Pages처럼 하위 경로(`/pixel-office/`)에서 열려도 되도록 모
 - `verify_subpath.py` — `/pixel-office/` 서브패스 검수(서비스 워커·매니페스트·오프라인·2×2 피드·설정 동기화 섹션)
 - `verify_sync.py` — 가짜 GitHub API 로 ☁️ Gist 동기화 검수(첫 기기 생성·자동 업로드·두 번째 기기 내려받기·오프라인·401·유출 여부)
 - `verify_live.py` — 배포된 실사이트 검수
+- `verify_sw_freshness.py` — 캐시 버전 엇갈림 회귀 검수(같은 VERSION 에서 app.js 만 바뀌었을 때 최신본 실행·오프라인 fallback·v8→v9 업그레이드 경로)
 
 ## 기능
 
