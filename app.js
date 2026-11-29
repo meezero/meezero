@@ -52,6 +52,30 @@ const CROSS_SVG = `<svg viewBox="0 0 16 16" width="12" height="12" shape-renderi
 /* =========================================================
    상태
    ========================================================= */
+/* 호르몬 주기 — 설정값만 두고 기록은 비워 둔다 (공개 저장소에 개인 기록을 넣지 않음) */
+const defaultCycle = () => ({ cycleLength: 28, periodLength: 5, periods: [] });
+function normalizeCycle(raw) {
+  const base = defaultCycle();
+  if (!raw || typeof raw !== 'object') return base;
+  const cl = Math.round(Number(raw.cycleLength));
+  const pl = Math.round(Number(raw.periodLength));
+  base.cycleLength = isFinite(cl) ? Math.min(45, Math.max(20, cl)) : 28;
+  base.periodLength = isFinite(pl) ? Math.min(10, Math.max(2, pl)) : 5;
+  const dateOk = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  if (Array.isArray(raw.periods)) {
+    base.periods = raw.periods
+      .filter(p => p && dateOk(p.start))
+      .map(p => ({
+        id: typeof p.id === 'string' && p.id ? p.id : uid(),
+        start: p.start,
+        end: dateOk(p.end) ? p.end : null,
+        note: typeof p.note === 'string' ? p.note : ''
+      }))
+      .sort((a, b) => a.start.localeCompare(b.start));
+  }
+  return base;
+}
+
 const emptyState = () => ({
   version: 1,
   seeded: true,
@@ -64,6 +88,7 @@ const emptyState = () => ({
   meals: [],
   weights: [],
   menus: [],
+  cycle: defaultCycle(),
   links: defaultLinks()
 });
 
@@ -89,6 +114,7 @@ function sampleState() {
     meals: [],
     weights: [],
     menus: [],
+    cycle: defaultCycle(),
     todos: [
       { id: uid(), text: '미리캔버스 요소 제출하기', done: false, star: true, createdAt: Date.now() },
       { id: uid(), text: '블로그 글 임시저장 마무리', done: false, star: false, createdAt: Date.now() },
@@ -155,6 +181,7 @@ function loadState() {
       if (Array.isArray(parsed[k])) safe[k] = parsed[k];
     }
     safe.seeded = parsed.seeded !== false;
+    safe.cycle = normalizeCycle(parsed.cycle);
     safe.updatedAt = typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null;
     return safe;
   } catch (e) {
@@ -1083,10 +1110,13 @@ function renderDiet() {
     c.setAttribute('aria-selected', on ? 'true' : 'false');
   });
   $('#dietMealPane').hidden = dietTab !== 'meal';
+  $('#dietMenuPane').hidden = dietTab !== 'menu';
   $('#dietWeightPane').hidden = dietTab !== 'weight';
+  $('#dietCyclePane').hidden = dietTab !== 'cycle';
   renderMeals();
   renderMenuBoard();
   renderWeights();
+  renderCycle();
   updateBadges();
   syncRoomWeight();
 }
@@ -1311,10 +1341,16 @@ $('#menuCustomList').addEventListener('click', (e) => {
   showToast(item ? `'${item.name}'을 메뉴판에서 지웠어요` : '메뉴를 지웠어요');
 });
 
+$('#mealJumpMenu').addEventListener('click', () => {
+  dietTab = 'menu';
+  renderDiet();
+});
+
 $('#dietTabs').addEventListener('click', (e) => {
   const chip = e.target.closest('.chip');
   if (!chip) return;
   dietTab = chip.dataset.dtab;
+  if (dietTab === 'cycle' && !editingCycleId && !$('#cycleStart').value) applyCycleNewForm(todayStr());
   renderDiet();
 });
 
@@ -1493,6 +1529,494 @@ $('#weightEditForm').addEventListener('submit', (e) => {
   showToast('체중 기록을 고쳤어요');
   editingWeightId = null;
 });
+
+/* =========================================================
+   호르몬 주기 · 그래프 · 달력
+   ---------------------------------------------------------
+   기록은 기기/비공개 Gist 에만 저장하고, 예상 단계는 설정한 주기 길이로
+   계산한 참고값이다. 공개 저장소에는 어떤 기록도 넣지 않는다.
+   ========================================================= */
+let cycleMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let selectedCycleDate = todayStr();
+let editingCycleId = null;
+
+const dateMs = ds => parseYmd(ds).getTime();
+const daysBetween = (a, b) => Math.round((dateMs(b) - dateMs(a)) / 86400000);
+const addDays = (ds, n) => { const d = parseYmd(ds); d.setDate(d.getDate() + n); return ymd(d); };
+const sortedPeriods = () => [...state.cycle.periods].sort((a, b) => a.start.localeCompare(b.start));
+const periodEndOf = p => p.end || addDays(p.start, Math.max(0, state.cycle.periodLength - 1));
+const inPeriod = (ds, p) => ds >= p.start && ds <= periodEndOf(p);
+
+const CYCLE_PHASES = {
+  reset: {
+    label: '리셋기',
+    note: '에스트로겐과 프로게스테론이 가장 낮은 구간이에요. 몸이 무겁고 컨디션이 처지기 쉬우며, 수분 변동으로 체중이 오르내릴 수 있어요.'
+  },
+  follicular: {
+    label: '난포기',
+    note: '에스트로겐이 올라가는 구간이에요. 에너지가 살아나고 식욕 조절이 비교적 수월해지는 때라, 저탄고지 식단을 지키기 좋아요.'
+  },
+  ovulation: {
+    label: '배란기',
+    note: '에스트로겐이 정점을 지나고 프로게스테론이 서서히 오르기 시작해요. 체온이 살짝 오르고 식욕이 늘 수 있어요.'
+  },
+  luteal: {
+    label: '황체기',
+    note: '프로게스테론 영향으로 수분 저류·체중 정체·식욕 증가가 자연스럽게 나타날 수 있어요. 탄수화물이 당기는 때라 메뉴를 미리 정해 두면 수월해요.'
+  }
+};
+
+/* 단계 경계 — 리셋기(기간 길이) · 난포기 · 배란기(3일) · 황체기 */
+function cycleBounds(len) {
+  const pl = Math.min(state.cycle.periodLength, len - 2);
+  const ov = Math.max(pl + 4, len - 14);
+  const fertFrom = Math.min(len, Math.max(pl + 1, ov - 1));
+  const fertTo = Math.min(len, Math.max(fertFrom, ov + 1));
+  return { pl, ov, fertFrom, fertTo };
+}
+function phaseKeyFor(day, len) {
+  const b = cycleBounds(len);
+  if (day <= b.pl) return 'reset';
+  if (day < b.fertFrom) return 'follicular';
+  if (day <= b.fertTo) return 'ovulation';
+  return 'luteal';
+}
+
+/* 날짜가 속한 주기의 시작일·일차·길이 (기록이 없는 구간은 주기 길이로 예상) */
+function cycleDayFor(ds) {
+  const periods = sortedPeriods();
+  if (!periods.length) return null;
+  const cyc = state.cycle;
+  for (let i = 0; i < periods.length - 1; i++) {
+    const start = periods[i].start;
+    const next = periods[i + 1].start;
+    if (ds >= start && ds < next) {
+      const gap = daysBetween(start, next);
+      const len = (gap >= 15 && gap <= 60) ? gap : cyc.cycleLength;
+      return { start, day: daysBetween(start, ds) + 1, len, predicted: false };
+    }
+  }
+  const last = periods[periods.length - 1].start;
+  if (ds >= last) {
+    const diff = daysBetween(last, ds);
+    const k = Math.floor(diff / cyc.cycleLength);
+    const start = addDays(last, k * cyc.cycleLength);
+    return { start, day: daysBetween(start, ds) + 1, len: cyc.cycleLength, predicted: k > 0 };
+  }
+  const first = periods[0].start;
+  const k = Math.max(1, Math.ceil(daysBetween(ds, first) / cyc.cycleLength));
+  const start = addDays(first, -k * cyc.cycleLength);
+  return { start, day: daysBetween(start, ds) + 1, len: cyc.cycleLength, predicted: true };
+}
+
+/* 기록에서 계산한 평균 주기 (15~60일 간격만 사용) */
+function cycleAverage() {
+  const ps = sortedPeriods();
+  const diffs = [];
+  for (let i = 1; i < ps.length; i++) {
+    const d = daysBetween(ps[i - 1].start, ps[i].start);
+    if (d >= 15 && d <= 60) diffs.push(d);
+  }
+  if (!diffs.length) return null;
+  return { avg: Math.round(diffs.reduce((s, v) => s + v, 0) / diffs.length), n: diffs.length + 1 };
+}
+
+/* ---------- 요약 카드 ---------- */
+function renderCycleSummary() {
+  const box = $('#cycleSummary');
+  const periods = sortedPeriods();
+  if (!periods.length) {
+    box.innerHTML = `
+      <p class="cs-empty">아직 기록한 주기가 없어요. 시작일을 한 번만 적으면 오늘의 위치와 단계, 다음 주기 예정일이 여기에 보여요.</p>
+      <button type="button" class="pix-btn ghost tiny" data-cycle-quick="today">오늘을 시작일로 기록</button>`;
+    return;
+  }
+  const info = cycleDayFor(todayStr());
+  if (!info) { box.innerHTML = ''; return; }
+  const key = phaseKeyFor(info.day, info.len);
+  const phase = CYCLE_PHASES[key];
+  const nextStart = addDays(info.start, info.len);
+  const dday = daysBetween(todayStr(), nextStart);
+  const ddayText = dday > 0 ? `D-${dday}` : dday === 0 ? '오늘' : `${-dday}일 지남`;
+  const pct = Math.max(5, Math.min(100, Math.round((info.day / info.len) * 100)));
+  box.innerHTML = `
+    <div class="cs-top">
+      <span class="cs-phase" data-phase="${key}">${phase.label}</span>
+      <span class="cs-day">D+${info.day}일차</span>
+    </div>
+    <div class="cs-next">다음 주기 예정 <b>${fmtDate(nextStart)}</b> <span class="cs-dday">${ddayText}</span></div>
+    <div class="cs-bar" role="img" aria-label="주기 ${info.day}/${info.len}일"><i style="width:${pct}%"></i></div>
+    <p class="cs-note">${phase.note}</p>
+    <p class="cs-sub">${fmtDate(info.start)} 시작 · 주기 ${info.len}일 기준${info.predicted ? ' (예상)' : ''}</p>`;
+}
+
+/* ---------- 호르몬 리듬 그래프 (SVG) ---------- */
+function renderCycleChart() {
+  const box = $('#cycleChart');
+  const len = state.cycle.cycleLength;
+  const b = cycleBounds(len);
+  const W = 320, H = 184, L = 6, R = 6, T = 24, B = 26;
+  const innerW = W - L - R;
+  const innerH = H - T - B;
+  const step = innerW / Math.max(1, len - 1);
+  const X = day => L + step * (day - 1);
+  const yOf = v => T + innerH * (1 - Math.max(0.02, Math.min(1, v)));
+
+  const today = cycleDayFor(todayStr());
+  const todayX = today ? X(Math.max(1, Math.min(len, today.day))) : null;
+  const bands = [
+    { key: 'reset', from: 1, to: b.pl },
+    { key: 'follicular', from: b.pl + 1, to: b.fertFrom - 1 },
+    { key: 'ovulation', from: b.fertFrom, to: b.fertTo },
+    { key: 'luteal', from: b.fertTo + 1, to: len }
+  ];
+  const bandFill = { reset: '#F7DAD3', follicular: '#E4EDD7', ovulation: '#FBEBC8', luteal: '#EDE7F7' };
+  const bandInk = { reset: '#A94B3C', follicular: '#4E6840', ovulation: '#8A641F', luteal: '#5F4C86' };
+  const bandSvg = bands.filter(x => x.to >= x.from).map(x => {
+    const x1 = Math.max(L, X(x.from) - step / 2);
+    const x2 = Math.min(W - R, X(x.to) + step / 2);
+    const center = (x1 + x2) / 2;
+    const label = (x2 - x1 >= 26 && (todayX === null || Math.abs(center - todayX) > 38))
+      ? `<text x="${center.toFixed(1)}" y="${T - 6}" text-anchor="middle" font-family="Galmuri11, monospace" font-size="8" fill="${bandInk[x.key]}">${CYCLE_PHASES[x.key].label}</text>`
+      : '';
+    return `<rect x="${x1.toFixed(1)}" y="${T}" width="${(x2 - x1).toFixed(1)}" height="${innerH}" fill="${bandFill[x.key]}"/>${label}`;
+  }).join('');
+
+  const grid = [0.25, 0.5, 0.75].map(f => {
+    const y = (T + innerH * f).toFixed(1);
+    return `<line x1="${L}" y1="${y}" x2="${W - R}" y2="${y}" stroke="#E1D2B8" stroke-width="1" stroke-dasharray="2 4"/>`;
+  }).join('');
+
+  const N = Math.max(40, len * 3);
+  const ePts = [], pPts = [];
+  for (let i = 0; i <= N; i++) {
+    const day = 1 + (len - 1) * (i / N);
+    const e = 0.08 + 0.95 * Math.exp(-Math.pow(day - b.ov, 2) / (2 * 1.7 * 1.7))
+      + 0.30 * Math.exp(-Math.pow(day - (b.ov + 8), 2) / (2 * 2.6 * 2.6));
+    const p = 0.04 + 0.92 * Math.exp(-Math.pow(day - (b.ov + 7), 2) / (2 * 3.0 * 3.0));
+    ePts.push(`${X(day).toFixed(1)},${yOf(e).toFixed(1)}`);
+    pPts.push(`${X(day).toFixed(1)},${yOf(p).toFixed(1)}`);
+  }
+
+  let marker = '';
+  if (today) {
+    const mx = todayX;
+    const anchor = mx > W - 52 ? 'end' : 'start';
+    const dx = anchor === 'end' ? -4 : 4;
+    marker = `
+      <line x1="${mx.toFixed(1)}" y1="${T - 2}" x2="${mx.toFixed(1)}" y2="${T + innerH}" stroke="#2B1D14" stroke-width="1.5" stroke-dasharray="3 3"/>
+      <rect x="${(mx - 3).toFixed(1)}" y="${T + innerH - 3}" width="6" height="6" fill="#C95D4B" stroke="#2B1D14" stroke-width="1"/>
+      <text x="${(mx + dx).toFixed(1)}" y="${T - 6}" text-anchor="${anchor}" font-family="Galmuri11, monospace" font-size="8.5" fill="#2B1D14">오늘 D+${today.day}</text>`;
+  }
+
+  const midDay = Math.round((len + 1) / 2);
+  box.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주기 ${len}일 동안의 에스트로겐·프로게스테론 리듬 그래프">
+      <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" fill="#FBF3E4" stroke="#C0A986" stroke-width="1"/>
+      ${bandSvg}
+      ${grid}
+      <polyline points="${ePts.join(' ')}" fill="none" stroke="#B5762E" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      <polyline points="${pPts.join(' ')}" fill="none" stroke="#7E6AA8" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      <line x1="${L}" y1="${T + innerH}" x2="${W - R}" y2="${T + innerH}" stroke="#C0A986" stroke-width="1"/>
+      <text x="${L}" y="${H - 8}" text-anchor="start" font-family="Galmuri11, monospace" font-size="8.5" fill="#A08A6E">1일</text>
+      <text x="${X(midDay).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-family="Galmuri11, monospace" font-size="8.5" fill="#A08A6E">${midDay}일</text>
+      <text x="${W - R}" y="${H - 8}" text-anchor="end" font-family="Galmuri11, monospace" font-size="8.5" fill="#A08A6E">${len}일</text>
+      ${marker}
+    </svg>
+    <div class="cg-legend">
+      <span class="cg-e"><i aria-hidden="true"></i>에스트로겐</span>
+      <span class="cg-p"><i aria-hidden="true"></i>프로게스테론</span>
+      ${today ? '<span class="cg-t"><i aria-hidden="true"></i>오늘</span>' : ''}
+    </div>`;
+}
+
+/* ---------- 주기 달력 ---------- */
+function renderCycleCalendar() {
+  const y = cycleMonth.getFullYear();
+  const m = cycleMonth.getMonth();
+  $('#cycleTitle').textContent = `${y}년 ${MONTH_NAMES[m]}`;
+  const firstDow = new Date(y, m, 1).getDay();
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const total = Math.ceil((firstDow + daysInMonth) / 7) * 7;
+  const winStart = ymd(new Date(y, m, 1 - firstDow));
+  const winEnd = ymd(new Date(y, m, 1 - firstDow + total - 1));
+  const periods = sortedPeriods();
+  const expStarts = [];
+  if (periods.length) {
+    let s = addDays(periods[periods.length - 1].start, state.cycle.cycleLength);
+    let guard = 0;
+    while (s <= winEnd && guard < 400) {
+      if (s >= winStart) expStarts.push(s);
+      s = addDays(s, state.cycle.cycleLength);
+      guard++;
+    }
+  }
+  const cells = [];
+  for (let i = 0; i < total; i++) {
+    const dt = new Date(y, m, 1 - firstDow + i);
+    const ds = ymd(dt);
+    const other = dt.getMonth() !== m;
+    const rec = periods.find(p => inPeriod(ds, p));
+    const exp = !rec && expStarts.some(s => ds >= s && ds <= addDays(s, state.cycle.periodLength - 1));
+    let key = '';
+    if (!rec && !exp) {
+      const info = cycleDayFor(ds);
+      if (info) key = phaseKeyFor(info.day, info.len);
+    }
+    const cls = ['cal-cell', 'ccell'];
+    if (other) cls.push('other');
+    if (rec) cls.push('rec');
+    else if (exp) cls.push('exp');
+    else if (key === 'ovulation') cls.push('fer');
+    else if (key === 'luteal') cls.push('lut');
+    else if (key === 'follicular') cls.push('fol');
+    if (ds === todayStr()) cls.push('today');
+    if (ds === selectedCycleDate) cls.push('ccell-sel');
+    const tag = rec ? ' · 주기 기록' : exp ? ' · 예상 주기' : '';
+    cells.push(`<button type="button" class="${cls.join(' ')}" data-date="${ds}" role="gridcell" aria-label="${fmtDate(ds)}${tag}"><span class="num">${dt.getDate()}</span></button>`);
+  }
+  $('#cycleGrid').innerHTML = cells.join('');
+}
+
+/* ---------- 기록 목록 ---------- */
+function renderCycleList() {
+  const ps = sortedPeriods();
+  $('#cycleCount').textContent = `${ps.length}개`;
+  $('#cycleList').innerHTML = [...ps].reverse().map(p => {
+    const idx = ps.findIndex(x => x.id === p.id);
+    const prev = idx > 0 ? ps[idx - 1] : null;
+    const gap = prev ? daysBetween(prev.start, p.start) : null;
+    const days = daysBetween(p.start, periodEndOf(p)) + 1;
+    return `
+    <li class="cycle-item${editingCycleId === p.id ? ' editing' : ''}" data-id="${p.id}">
+      <div class="cycle-main">
+        <span class="cycle-range">${fmtDate(p.start)}${p.end ? ` ~ ${fmtDate(p.end)}` : ''}</span>
+        <span class="cycle-meta">${days}일${p.end ? ' 기록' : ' 기준'}${gap ? ` · 간격 ${gap}일` : ''}</span>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="icon-mini" data-act="edit" aria-label="주기 기록 고치기">${PENCIL_SVG}</button>
+        <button type="button" class="icon-mini" data-act="del" aria-label="주기 기록 삭제">${CROSS_SVG}</button>
+      </div>
+    </li>`;
+  }).join('');
+  $('#cycleEmpty').hidden = ps.length > 0;
+}
+
+function renderCycle() {
+  const cyc = state.cycle;
+  $('#cycleLenVal').textContent = cyc.cycleLength;
+  $('#cyclePeriodVal').textContent = cyc.periodLength;
+  $('#cycleConfigSummary').textContent = `주기 설정 · ${cyc.cycleLength}일 / ${cyc.periodLength}일`;
+  $$('#cycleConfig .cycle-step').forEach(btn => {
+    const key = btn.dataset.cstep;
+    const dir = Number(btn.dataset.dir);
+    btn.disabled = dir < 0 ? cyc[key] <= (key === 'cycleLength' ? 20 : 2) : cyc[key] >= (key === 'cycleLength' ? 45 : 10);
+  });
+  const avg = cycleAverage();
+  $('#cycleAvgBtn').disabled = !avg;
+  $('#cycleAvgNote').textContent = avg
+    ? `기록 ${avg.n}회의 평균은 ${avg.avg}일이에요.`
+    : '시작일을 2번 이상 기록하면 평균 주기를 계산해요.';
+  $('#cycleSelNote').textContent = editingCycleId
+    ? '고치는 중'
+    : selectedCycleDate === todayStr() ? '오늘' : fmtDate(selectedCycleDate);
+  renderCycleSummary();
+  renderCycleChart();
+  renderCycleCalendar();
+  renderCycleList();
+}
+
+function applyCycleEditForm(rec) {
+  editingCycleId = rec.id;
+  selectedCycleDate = rec.start;
+  $('#cycleStart').value = rec.start;
+  $('#cycleEnd').value = rec.end || '';
+  $('#cycleSaveBtn').textContent = '고치기';
+  $('#cycleCancelBtn').hidden = false;
+  $('#cycleDeleteBtn').hidden = false;
+  $('#cycleFormTitle').textContent = '기록 고치기';
+}
+
+function applyCycleNewForm(ds) {
+  editingCycleId = null;
+  selectedCycleDate = ds || todayStr();
+  $('#cycleStart').value = selectedCycleDate;
+  $('#cycleEnd').value = '';
+  $('#cycleSaveBtn').textContent = '기록';
+  $('#cycleCancelBtn').hidden = true;
+  $('#cycleDeleteBtn').hidden = true;
+  $('#cycleFormTitle').textContent = '주기 시작일 기록';
+}
+
+function addCycleRecord(start, end) {
+  const item = { id: uid(), start, end: end || null, note: '', createdAt: Date.now() };
+  state.cycle.periods.push(item);
+  state.cycle.periods.sort((a, b) => a.start.localeCompare(b.start));
+  focusCycleMonth(start);
+  save();
+  return item;
+}
+
+function focusCycleMonth(ds) {
+  const d = parseYmd(ds);
+  cycleMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+function deleteCycleRecord(id) {
+  const before = state.cycle.periods.find(p => p.id === id);
+  if (!before) return;
+  state.cycle.periods = state.cycle.periods.filter(p => p.id !== id);
+  save();
+  if (editingCycleId === id) applyCycleNewForm(todayStr());
+  renderCycle();
+  showToast('주기 기록을 지웠어요', {
+    label: '되돌리기',
+    fn: () => {
+      state.cycle.periods.push(before);
+      state.cycle.periods.sort((a, b) => a.start.localeCompare(b.start));
+      save();
+      renderCycle();
+    }
+  });
+}
+
+function selectCycleDate(ds) {
+  selectedCycleDate = ds;
+  const rec = state.cycle.periods.find(p => inPeriod(ds, p));
+  if (rec) applyCycleEditForm(rec);
+  else applyCycleNewForm(ds);
+  renderCycle();
+}
+
+$('#cycleSummary').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-cycle-quick]');
+  if (!btn) return;
+  const ds = todayStr();
+  const rec = state.cycle.periods.find(p => p.start === ds);
+  if (rec) { showToast('오늘은 이미 주기 기록이 있어요'); applyCycleEditForm(rec); renderCycle(); return; }
+  const item = addCycleRecord(ds, null);
+  selectedCycleDate = ds;
+  applyCycleNewForm(ds);
+  renderCycle();
+  showToast(`${fmtDate(ds)}을 주기 시작일로 기록했어요`, {
+    label: '되돌리기',
+    fn: () => { state.cycle.periods = state.cycle.periods.filter(p => p.id !== item.id); save(); renderCycle(); }
+  });
+});
+
+$('#cycleForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const start = $('#cycleStart').value;
+  const end = $('#cycleEnd').value || null;
+  if (!start) { showToast('주기 시작일을 골라 주세요'); return; }
+  if (end && end < start) { showToast('종료일이 시작일보다 빠를 수 없어요'); return; }
+  if (editingCycleId) {
+    const rec = state.cycle.periods.find(p => p.id === editingCycleId);
+    if (!rec) { applyCycleNewForm(todayStr()); renderCycle(); return; }
+    if (state.cycle.periods.some(p => p.id !== rec.id && p.start === start)) {
+      showToast('그 시작일은 이미 기록되어 있어요');
+      return;
+    }
+    const before = { start: rec.start, end: rec.end };
+    rec.start = start;
+    rec.end = end;
+    rec.updatedAt = Date.now();
+    state.cycle.periods.sort((a, b) => a.start.localeCompare(b.start));
+    focusCycleMonth(start);
+    save();
+    selectedCycleDate = start;
+    applyCycleNewForm(start);
+    renderCycle();
+    showToast('주기 기록을 고쳤어요', {
+      label: '되돌리기',
+      fn: () => {
+        const r = state.cycle.periods.find(p => p.id === rec.id);
+        if (r) { Object.assign(r, before); state.cycle.periods.sort((a, b) => a.start.localeCompare(b.start)); save(); renderCycle(); }
+      }
+    });
+    return;
+  }
+  const dup = state.cycle.periods.find(p => p.start === start);
+  if (dup) {
+    showToast('그 시작일은 이미 기록되어 있어요');
+    applyCycleEditForm(dup);
+    renderCycle();
+    return;
+  }
+  const item = addCycleRecord(start, end);
+  selectedCycleDate = start;
+  applyCycleNewForm(start);
+  renderCycle();
+  showToast(`${fmtDate(start)}을 주기 시작일로 기록했어요`, {
+    label: '되돌리기',
+    fn: () => { state.cycle.periods = state.cycle.periods.filter(p => p.id !== item.id); save(); renderCycle(); }
+  });
+});
+
+$('#cycleCancelBtn').addEventListener('click', () => { applyCycleNewForm(selectedCycleDate || todayStr()); renderCycle(); });
+$('#cycleDeleteBtn').addEventListener('click', () => {
+  if (!editingCycleId) return;
+  deleteCycleRecord(editingCycleId);
+});
+$('#cycleTodayBtn').addEventListener('click', () => { applyCycleNewForm(todayStr()); renderCycle(); });
+
+$('#cycleList').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.closest('.cycle-item').dataset.id;
+  const rec = state.cycle.periods.find(p => p.id === id);
+  if (!rec) return;
+  if (btn.dataset.act === 'del') { deleteCycleRecord(id); return; }
+  applyCycleEditForm(rec);
+  renderCycle();
+});
+
+$('#cycleGrid').addEventListener('click', (e) => {
+  const cell = e.target.closest('[data-date]');
+  if (!cell) return;
+  selectCycleDate(cell.dataset.date);
+});
+
+$('#cyclePrev').addEventListener('click', () => {
+  cycleMonth = new Date(cycleMonth.getFullYear(), cycleMonth.getMonth() - 1, 1);
+  renderCycleCalendar();
+});
+$('#cycleNext').addEventListener('click', () => {
+  cycleMonth = new Date(cycleMonth.getFullYear(), cycleMonth.getMonth() + 1, 1);
+  renderCycleCalendar();
+});
+$('#cycleCalToday').addEventListener('click', () => {
+  const now = new Date();
+  cycleMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  selectCycleDate(todayStr());
+});
+
+$$('#cycleConfig .cycle-step').forEach(btn => btn.addEventListener('click', () => {
+  const key = btn.dataset.cstep;
+  const min = key === 'cycleLength' ? 20 : 2;
+  const max = key === 'cycleLength' ? 45 : 10;
+  const next = Math.min(max, Math.max(min, state.cycle[key] + Number(btn.dataset.dir)));
+  if (next === state.cycle[key]) return;
+  state.cycle[key] = next;
+  save();
+  renderCycle();
+}));
+
+$('#cycleAvgBtn').addEventListener('click', () => {
+  const avg = cycleAverage();
+  if (!avg) { showToast('시작일을 2번 이상 기록하면 평균을 낼 수 있어요'); return; }
+  const before = state.cycle.cycleLength;
+  const val = Math.min(45, Math.max(20, avg.avg));
+  state.cycle.cycleLength = val;
+  save();
+  renderCycle();
+  showToast(`기록에서 계산한 평균 ${val}일을 주기 길이로 맞췄어요`, {
+    label: '되돌리기',
+    fn: () => { state.cycle.cycleLength = before; save(); renderCycle(); }
+  });
+});
+
+$('#cycleStart').value = selectedCycleDate;
 
 /* =========================================================
    ☁️ 기기 간 자동 동기화 (비공개 GitHub Gist)
@@ -1693,9 +2217,12 @@ function parseRemote(text) {
     throw new SyncError('format', 'Gist 안의 파일을 읽지 못했어요. 서재 백업 형식이 아니에요.');
   }
   if (!data || typeof data !== 'object') throw new SyncError('format', 'Gist 안의 파일이 서재 백업 형식이 아니에요.');
-  if (!SYNC_ARRAYS.some(k => Array.isArray(data[k]))) throw new SyncError('format', 'Gist 안의 파일이 서재 백업 형식이 아니에요.');
+  if (!SYNC_ARRAYS.some(k => Array.isArray(data[k])) && !(data.cycle && typeof data.cycle === 'object')) {
+    throw new SyncError('format', 'Gist 안의 파일이 서재 백업 형식이 아니에요.');
+  }
   const next = emptyState();
   for (const k of SYNC_ARRAYS) next[k] = Array.isArray(data[k]) ? data[k] : [];
+  next.cycle = normalizeCycle(data.cycle);
   next.seeded = data.seeded !== false;
   next.updatedAt = typeof data.updatedAt === 'string' ? data.updatedAt : null;
   return next;
@@ -2025,12 +2552,13 @@ $('#importFile').addEventListener('change', (e) => {
       const data = JSON.parse(reader.result);
       if (!data || typeof data !== 'object') throw new Error('형식이 달라요');
       const keys = ['todos', 'events', 'shopping', 'ideas', 'videos', 'meals', 'weights', 'menus', 'links'];
-      if (!keys.some(k => Array.isArray(data[k]))) throw new Error('서재 백업이 아니에요');
+      if (!keys.some(k => Array.isArray(data[k])) && !(data.cycle && typeof data.cycle === 'object')) throw new Error('서재 백업이 아니에요');
       if (!window.confirm('지금 서재 기록을 이 백업 파일로 바꿀까요?\n지금 기록은 사라지고 파일 내용으로 채워져요.')) return;
       const next = emptyState();
       for (const k of keys) {
         if (Array.isArray(data[k])) next[k] = data[k];
       }
+      next.cycle = normalizeCycle(data.cycle);
       state = next;
       save();
       renderAll();

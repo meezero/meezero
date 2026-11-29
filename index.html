@@ -63,7 +63,7 @@
   <main class="main">
     <section class="stage-wrap">
       <div class="stage" id="stage">
-        <canvas id="room" width="160" height="176" role="img" aria-label="따뜻한 월넛 서재 방. 책상, 달력, 아이디어 보드, 벽걸이 수납장, 창문, 식단 테이블과 디지털 체중계, 브라운관 TV, 곰인형이 있어요."></canvas>
+        <canvas id="room" width="160" height="176" role="img" aria-label="따뜻한 월넛 서재 방. 책상, 달력, 아이디어 보드, 벽걸이 수납장, 창문, Diet 테이블과 디지털 체중계, 브라운관 TV, 곰인형이 있어요."></canvas>
 
         <div class="hotspots" id="hotspots">
           <button class="hotspot hs-link" data-view="links" aria-label="SNS 열기">
@@ -84,8 +84,8 @@
           <button class="hotspot hs-tv" data-view="videos" aria-label="영상 아이디어 피드 열기">
             <span class="tag">영상 <span class="badge" data-badge="videos">0</span></span>
           </button>
-          <button class="hotspot hs-diet" data-view="diet" aria-label="식단·체중 열기">
-            <span class="tag">식단 <span class="badge" data-badge="meals">0</span></span>
+          <button class="hotspot hs-diet" data-view="diet" aria-label="Diet 열기">
+            <span class="tag">Diet <span class="badge" data-badge="meals">0</span></span>
           </button>
 
           <button class="bear" id="bearChair" aria-label="빈백 위 곰인형에게 말 걸기"></button>
@@ -198,7 +198,7 @@
       </svg>
       <span>영상</span>
     </button>
-    <button class="dock-btn" data-view="diet" aria-label="식단·체중">
+    <button class="dock-btn" data-view="diet" aria-label="Diet · 식단·체중·호르몬 그래프">
       <svg viewBox="0 0 16 16" width="20" height="20" shape-rendering="crispEdges" aria-hidden="true">
         <rect x="2" y="6" width="1" height="7" fill="currentColor"/>
         <rect x="1" y="2" width="1" height="3" fill="currentColor"/>
@@ -211,7 +211,7 @@
         <rect x="6" y="8" width="4" height="1" fill="#D9A760"/>
         <rect x="7" y="9" width="2" height="1" fill="currentColor"/>
       </svg>
-      <span>식단</span>
+      <span>Diet</span>
     </button>
   </nav>
 
@@ -367,17 +367,19 @@
     </div>
   </section>
 
-  <!-- ============ 식단 · 체중 ============ -->
+  <!-- ============ Diet ============ -->
   <section class="panel" id="panel-diet" hidden aria-labelledby="panel-diet-title">
     <div class="panel-card">
       <header class="panel-head">
-        <h2 id="panel-diet-title"><span class="panel-emoji" aria-hidden="true">🍽️</span>식단 · 체중</h2>
+        <h2 id="panel-diet-title"><span class="panel-emoji" aria-hidden="true">🍽️</span>Diet</h2>
         <button class="icon-btn close-panel" aria-label="닫기">✕</button>
       </header>
       <div class="panel-body">
-        <div class="chips" id="dietTabs" role="tablist">
-          <button class="chip active" data-dtab="meal" role="tab" aria-selected="true">식단 기록 <b>0</b></button>
-          <button class="chip" data-dtab="weight" role="tab" aria-selected="false">체중 기록 <b>0</b></button>
+        <div class="chips diet-tabs" id="dietTabs" role="tablist" aria-label="Diet">
+          <button class="chip active" data-dtab="meal" role="tab" aria-selected="true" aria-controls="dietMealPane">식단 <b>0</b></button>
+          <button class="chip" data-dtab="menu" role="tab" aria-selected="false" aria-controls="dietMenuPane">메뉴판</button>
+          <button class="chip" data-dtab="weight" role="tab" aria-selected="false" aria-controls="dietWeightPane">체중 <b>0</b></button>
+          <button class="chip" data-dtab="cycle" role="tab" aria-selected="false" aria-controls="dietCyclePane">호르몬</button>
         </div>
 
         <!-- ---------- 식단 ---------- -->
@@ -387,15 +389,6 @@
             <div class="cal-title" id="mealDate">오늘</div>
             <button class="icon-btn cal-nav" id="mealNext" aria-label="다음 날">▶</button>
             <button class="pix-btn ghost tiny" id="mealToday">오늘</button>
-          </div>
-
-          <div class="menu-pick">
-            <button type="button" class="pix-btn accent pick-btn" id="pickBtn">🎲 오늘 뭐 먹지?</button>
-            <div class="pick-out" id="pickOut" hidden>
-              <span class="pick-cat" id="pickCat">해산물</span>
-              <b id="pickName">버터 새우구이</b>
-              <button type="button" class="pix-btn ghost tiny" id="pickUse">이걸로 기록</button>
-            </div>
           </div>
 
           <form class="diet-form" id="mealForm">
@@ -425,42 +418,56 @@
           </div>
           <ul class="list meal-list" id="mealList"></ul>
           <p class="empty" id="mealEmpty" hidden>아직 기록이 없어요. 위에서 한 끼 적어 볼까요?</p>
+          <button type="button" class="pix-btn ghost tiny meal-jump" id="mealJumpMenu">🥩 메뉴판에서 고르기</button>
 
-          <details class="menu-board" id="menuBoard" open>
-            <summary><span>🥩 저탄고지 메뉴판</span><em>메뉴를 누르면 바로 기록돼요</em></summary>
-            <div class="menu-board-body">
-              <div class="chips" id="menuCats" role="group" aria-label="메뉴 분류">
-                <button type="button" class="chip active" data-mcat="전체">전체 <b>0</b></button>
-                <button type="button" class="chip" data-mcat="소고기">소고기 <b>0</b></button>
-                <button type="button" class="chip" data-mcat="돼지고기">돼지고기 <b>0</b></button>
-                <button type="button" class="chip" data-mcat="닭고기">닭고기 <b>0</b></button>
-                <button type="button" class="chip" data-mcat="해산물">해산물 <b>0</b></button>
-                <button type="button" class="chip" data-mcat="국물">국물 <b>0</b></button>
-                <button type="button" class="chip" data-mcat="달걀·치즈">달걀·치즈 <b>0</b></button>
-                <button type="button" class="chip" data-mcat="곁들임">곁들임 <b>0</b></button>
-              </div>
-              <div class="menu-grid" id="menuGrid"></div>
-              <details class="menu-manage" id="menuManage">
-                <summary>내 단골 메뉴 추가 · 정리</summary>
-                <div class="menu-manage-body">
-                  <form class="add-row add-row--wrap" id="menuAddForm">
-                    <input id="menuAddName" type="text" maxlength="40" placeholder="예: 오리 로스트" autocomplete="off">
-                    <select id="menuAddCat" aria-label="분류">
-                      <option value="소고기">소고기</option>
-                      <option value="돼지고기">돼지고기</option>
-                      <option value="닭고기">닭고기</option>
-                      <option value="해산물">해산물</option>
-                      <option value="국물">국물</option>
-                      <option value="달걀·치즈">달걀·치즈</option>
-                      <option value="곁들임">곁들임</option>
-                    </select>
-                    <button type="submit" class="pix-btn accent">추가</button>
-                  </form>
-                  <p class="menu-manage-note">직접 담은 메뉴는 이 기기에 저장되고, ⚙️ JSON 백업에도 함께 담겨요.</p>
-                  <ul class="menu-custom" id="menuCustomList"></ul>
-                  <p class="empty" id="menuCustomEmpty" hidden>아직 직접 담은 메뉴가 없어요.</p>
-                </div>
-              </details>
+        </div>
+
+        <!-- ---------- 메뉴판 ---------- -->
+        <div class="diet-pane" id="dietMenuPane" hidden>
+          <div class="pane-head">
+            <h3>저탄고지 메뉴판</h3>
+            <p>메뉴를 누르면 그날 식단에 바로 담겨요. 고민될 땐 뽑기를 눌러 보세요.</p>
+          </div>
+
+          <div class="menu-pick">
+            <button type="button" class="pix-btn accent pick-btn" id="pickBtn">🎲 오늘 뭐 먹지?</button>
+            <div class="pick-out" id="pickOut" hidden>
+              <span class="pick-cat" id="pickCat">분류</span>
+              <b id="pickName">메뉴</b>
+              <button type="button" class="pix-btn ghost tiny" id="pickUse">이걸로 기록</button>
+            </div>
+          </div>
+
+          <div class="chips" id="menuCats" role="group" aria-label="메뉴 분류">
+            <button type="button" class="chip active" data-mcat="전체">전체 <b>0</b></button>
+            <button type="button" class="chip" data-mcat="소고기">소고기 <b>0</b></button>
+            <button type="button" class="chip" data-mcat="돼지고기">돼지고기 <b>0</b></button>
+            <button type="button" class="chip" data-mcat="닭고기">닭고기 <b>0</b></button>
+            <button type="button" class="chip" data-mcat="해산물">해산물 <b>0</b></button>
+            <button type="button" class="chip" data-mcat="국물">국물 <b>0</b></button>
+            <button type="button" class="chip" data-mcat="달걀·치즈">달걀·치즈 <b>0</b></button>
+            <button type="button" class="chip" data-mcat="곁들임">곁들임 <b>0</b></button>
+          </div>
+          <div class="menu-grid" id="menuGrid"></div>
+          <details class="menu-manage" id="menuManage">
+            <summary>내 단골 메뉴 추가 · 정리</summary>
+            <div class="menu-manage-body">
+              <form class="add-row add-row--wrap" id="menuAddForm">
+                <input id="menuAddName" type="text" maxlength="40" placeholder="예: 오리 로스트" autocomplete="off">
+                <select id="menuAddCat" aria-label="분류">
+                  <option value="소고기">소고기</option>
+                  <option value="돼지고기">돼지고기</option>
+                  <option value="닭고기">닭고기</option>
+                  <option value="해산물">해산물</option>
+                  <option value="국물">국물</option>
+                  <option value="달걀·치즈">달걀·치즈</option>
+                  <option value="곁들임">곁들임</option>
+                </select>
+                <button type="submit" class="pix-btn accent">추가</button>
+              </form>
+              <p class="menu-manage-note">직접 담은 메뉴는 이 기기에 저장되고, ⚙️ JSON 백업에도 함께 담겨요.</p>
+              <ul class="menu-custom" id="menuCustomList"></ul>
+              <p class="empty" id="menuCustomEmpty" hidden>아직 직접 담은 메뉴가 없어요.</p>
             </div>
           </details>
         </div>
@@ -488,6 +495,85 @@
           </div>
           <ul class="list weight-list" id="weightList"></ul>
           <p class="empty" id="weightEmpty" hidden>아직 체중 기록이 없어요. 오늘 아침 체중부터 적어 볼까요?</p>
+        </div>
+
+        <!-- ---------- 호르몬 그래프 ---------- -->
+        <div class="diet-pane" id="dietCyclePane" hidden>
+          <div class="pane-head">
+            <h3>호르몬 그래프</h3>
+            <p>주기 시작일만 기록하면 오늘의 단계와 다음 주기 예정일을 계산해요. 기록은 이 기기와 비공개 동기화에만 저장돼요.</p>
+          </div>
+
+          <div class="cycle-summary" id="cycleSummary"></div>
+
+          <details class="cycle-config" id="cycleConfig">
+            <summary id="cycleConfigSummary">주기 설정 · 28일 / 5일</summary>
+            <div class="cycle-config-body">
+              <div class="cycle-stepper">
+                <span class="cs-label">주기 길이</span>
+                <button type="button" class="icon-btn cycle-step" data-cstep="cycleLength" data-dir="-1" aria-label="주기 길이 줄이기">−</button>
+                <b id="cycleLenVal">28</b><span class="cs-unit">일</span>
+                <button type="button" class="icon-btn cycle-step" data-cstep="cycleLength" data-dir="1" aria-label="주기 길이 늘리기">＋</button>
+              </div>
+              <div class="cycle-stepper">
+                <span class="cs-label">기간 길이</span>
+                <button type="button" class="icon-btn cycle-step" data-cstep="periodLength" data-dir="-1" aria-label="기간 길이 줄이기">−</button>
+                <b id="cyclePeriodVal">5</b><span class="cs-unit">일</span>
+                <button type="button" class="icon-btn cycle-step" data-cstep="periodLength" data-dir="1" aria-label="기간 길이 늘리기">＋</button>
+              </div>
+              <div class="cycle-avg">
+                <button type="button" class="pix-btn ghost tiny" id="cycleAvgBtn">기록 평균으로 맞추기</button>
+                <span class="cycle-avg-note" id="cycleAvgNote">시작일을 2번 이상 기록하면 평균 주기를 계산해요.</span>
+              </div>
+            </div>
+          </details>
+
+          <div class="cycle-chart" id="cycleChart"></div>
+
+          <form class="cycle-form" id="cycleForm">
+            <div class="diet-section-head">
+              <h3 id="cycleFormTitle">주기 시작일 기록</h3>
+              <span class="diet-count" id="cycleSelNote">오늘</span>
+            </div>
+            <div class="cycle-field-row">
+              <label class="cycle-field"><span>시작일</span><input id="cycleStart" type="date" aria-label="주기 시작일"></label>
+              <label class="cycle-field"><span>종료일 <em>(선택)</em></span><input id="cycleEnd" type="date" aria-label="주기 종료일"></label>
+            </div>
+            <div class="add-row">
+              <button type="submit" class="pix-btn accent" id="cycleSaveBtn">기록</button>
+              <button type="button" class="pix-btn ghost tiny" id="cycleTodayBtn">오늘</button>
+              <button type="button" class="pix-btn ghost tiny" id="cycleCancelBtn" hidden>취소</button>
+              <button type="button" class="pix-btn danger tiny" id="cycleDeleteBtn" hidden>삭제</button>
+            </div>
+          </form>
+
+          <div class="cycle-cal">
+            <div class="cal-head">
+              <button class="icon-btn cal-nav" id="cyclePrev" aria-label="이전 달">◀</button>
+              <div class="cal-title" id="cycleTitle">2026년 11월</div>
+              <button class="icon-btn cal-nav" id="cycleNext" aria-label="다음 달">▶</button>
+              <button class="pix-btn ghost tiny" id="cycleCalToday">오늘</button>
+            </div>
+            <div class="cal-week" aria-hidden="true">
+              <span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>
+            </div>
+            <div class="cal-grid cycle-grid" id="cycleGrid" role="grid" aria-label="호르몬 주기 달력"></div>
+            <ul class="cycle-legend">
+              <li><i class="lg-dot rec" aria-hidden="true"></i>주기 기록</li>
+              <li><i class="lg-dot exp" aria-hidden="true"></i>예상 주기</li>
+              <li><i class="lg-dot fer" aria-hidden="true"></i>배란·가임기</li>
+              <li><i class="lg-dot lut" aria-hidden="true"></i>황체기</li>
+              <li><i class="lg-dot fol" aria-hidden="true"></i>난포기</li>
+            </ul>
+          </div>
+
+          <div class="diet-section-head">
+            <h3>기록한 주기</h3>
+            <span class="diet-count" id="cycleCount">0개</span>
+          </div>
+          <ul class="list cycle-list" id="cycleList"></ul>
+          <p class="empty" id="cycleEmpty" hidden>아직 기록한 주기가 없어요. 위에서 시작일을 한 번 적어 볼까요?</p>
+          <p class="cycle-note">예상 주기와 단계는 설정한 주기 길이로 계산한 참고값이에요. 실제 주기는 몸 상태에 따라 달라질 수 있어요.</p>
         </div>
       </div>
     </div>
@@ -579,10 +665,10 @@
     </div>
   </div>
 
-  <!-- ============ 식단 고치기 모달 ============ -->
+  <!-- ============ Diet 기록 고치기 모달 ============ -->
   <div class="modal" id="mealModal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="mealModalTitle">
-      <h2 id="mealModalTitle">식단 고치기</h2>
+      <h2 id="mealModalTitle">Diet 기록 고치기</h2>
       <form id="mealEditForm">
         <label class="field">
           <span>날짜</span>

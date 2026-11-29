@@ -1286,6 +1286,7 @@ select { cursor: pointer; }
 .meal-menu { font-family: var(--pixel); font-size: 12.5px; line-height: 1.45; color: #3A2A1C; word-break: keep-all; }
 .meal-memo { font-size: 13px; line-height: 1.5; color: #6B5136; word-break: break-word; }
 .meal-item .tags { margin-top: 3px; }
+.meal-jump { align-self: flex-start; margin-top: 2px; }
 .slot-badge {
   flex: 0 0 auto;
   font-family: var(--pixel);
@@ -1346,6 +1347,132 @@ select { cursor: pointer; }
 .weight-value em { font-style: normal; font-size: 10px; color: #8A6E50; margin-left: 1px; }
 .weight-date { font-family: var(--pixel); font-size: 10px; color: #8A6E50; }
 .weight-memo { flex: 1 1 100%; font-size: 12.5px; line-height: 1.5; color: #6B5136; }
+
+/* Diet 4 서브탭 — 320px 에서도 한 줄 */
+.diet-tabs { flex-wrap: nowrap; gap: 4px; }
+.diet-tabs .chip { flex: 1 1 0; min-width: 0; padding: 7px 4px; text-align: center; white-space: nowrap; }
+.diet-tabs .chip b { font-size: 10px; }
+.pane-head h3 { margin: 0 0 3px; font-family: var(--pixel); font-size: 13px; color: #4A3121; letter-spacing: .3px; }
+.pane-head p { margin: 0; font-size: 12.5px; line-height: 1.6; color: #8A6E50; word-break: keep-all; }
+
+/* ===== 호르몬 그래프 ===== */
+.cycle-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: #FBF3E4;
+  border: 2px solid #C0A986;
+  box-shadow: 0 2px 0 rgba(120, 96, 66, .16);
+}
+.cs-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cs-phase {
+  font-family: var(--pixel);
+  font-size: 12px;
+  padding: 3px 7px;
+  color: #FBF3E4;
+  background: #7A9A65;
+  border: 1px solid #4E6840;
+}
+.cs-phase[data-phase="reset"] { background: #C95D4B; border-color: #7C2E28; }
+.cs-phase[data-phase="ovulation"] { background: #C98A45; border-color: #8A641F; }
+.cs-phase[data-phase="luteal"] { background: #8E79B8; border-color: #5F4C86; }
+.cs-day { font-family: var(--pixel); font-size: 17px; color: #3A2A1C; margin-left: auto; }
+.cs-next { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-family: var(--pixel); font-size: 11px; color: #6B5136; }
+.cs-next b { font-size: 12px; color: #3A2A1C; }
+.cs-dday { font-family: var(--pixel); font-size: 10px; padding: 2px 5px; color: #8C3C2E; background: #F7E4DF; border: 1px solid #D8A79B; }
+.cs-bar { height: 8px; background: #EFE1C8; border: 1px solid #C0A986; }
+.cs-bar i { display: block; height: 100%; background: linear-gradient(90deg, #C95D4B, #D9A760, #8E79B8); }
+.cs-note { margin: 0; font-size: 12.5px; line-height: 1.65; color: #55402C; word-break: keep-all; }
+.cs-sub { margin: 0; font-family: var(--pixel); font-size: 9.5px; line-height: 1.5; color: #A08A6E; }
+.cs-empty { margin: 0; font-family: var(--pixel); font-size: 11px; line-height: 1.7; color: #8A6E50; }
+.cycle-summary .pix-btn { align-self: flex-start; }
+
+/* 주기 설정 */
+.cycle-config { border: 2px solid #C0A986; background: #F7EDDA; }
+.cycle-config > summary {
+  list-style: none;
+  padding: 8px 9px;
+  font-family: var(--pixel);
+  font-size: 11.5px;
+  color: #4A3121;
+  background: #EFE1C8;
+  cursor: pointer;
+  user-select: none;
+}
+.cycle-config > summary::-webkit-details-marker { display: none; }
+.cycle-config > summary::before { content: '⚙ '; color: #8A641F; }
+.cycle-config[open] > summary { border-bottom: 2px solid #C0A986; }
+.cycle-config-body { display: flex; flex-direction: column; gap: 8px; padding: 9px; }
+.cycle-stepper { display: flex; align-items: center; gap: 6px; }
+.cycle-stepper .cs-label { flex: 1 1 auto; font-family: var(--pixel); font-size: 11px; color: #6B5136; }
+.cycle-stepper b { font-family: var(--pixel); font-size: 15px; color: #3A2A1C; min-width: 22px; text-align: right; }
+.cycle-stepper .cs-unit { font-family: var(--pixel); font-size: 10.5px; color: #8A6E50; margin-right: 2px; }
+.cycle-step { width: 28px; height: 26px; font-size: 12px; }
+.cycle-step:disabled { opacity: .4; }
+.cycle-avg { display: flex; flex-direction: column; gap: 4px; padding-top: 7px; border-top: 1px dashed #C0A986; }
+.cycle-avg .pix-btn { align-self: flex-start; }
+.cycle-avg-note { font-family: var(--pixel); font-size: 9.5px; line-height: 1.5; color: #8A6E50; word-break: keep-all; }
+
+/* 그래프 */
+.cycle-chart svg { display: block; width: 100%; height: auto; }
+.cg-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-family: var(--pixel); font-size: 9.5px; color: #6B5136; }
+.cg-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cg-legend i { display: inline-block; width: 12px; height: 2px; }
+.cg-e i { background: #B5762E; }
+.cg-p i { background: #7E6AA8; }
+.cg-t i { width: 2px; height: 8px; background: #2B1D14; }
+
+/* 기록 폼 */
+.cycle-form { display: flex; flex-direction: column; gap: 7px; }
+.cycle-field-row { display: flex; gap: 6px; }
+.cycle-field { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cycle-field span { font-family: var(--pixel); font-size: 9.5px; color: #8A6E50; }
+.cycle-field span em { font-style: normal; color: #A98F72; }
+.cycle-field input { width: 100%; font-size: 12px; padding: 7px 6px; }
+
+/* 달력 */
+.cycle-cal { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 2px dashed #C0A986; }
+.cycle-grid .ccell { min-height: 30px; font-size: 11px; }
+.ccell.fol { background: #EAF1DF; border-color: #C6D6B2; color: #3F5A31; }
+.ccell.lut { background: #F0EBF8; border-color: #D3C7E8; color: #5F4C86; }
+.ccell.fer { background: #FCF1D8; border-color: #E2C489; color: #8A641F; }
+.ccell.exp { background: #FDF2EE; border: 2px dashed #C95D4B; color: #A94B3C; }
+.ccell.rec { background: #F0B9AE; border-color: #A94B3C; color: #6E2E23; font-weight: 700; }
+.ccell.ccell-sel { outline: 2px solid #2B1D14; outline-offset: -3px; }
+.ccell.other { opacity: .5; }
+.ccell.today { box-shadow: inset 0 0 0 2px var(--brass); }
+.ccell.today .num { color: #2B1D14; }
+.cycle-legend { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--pixel); font-size: 9.5px; color: #6B5136; }
+.cycle-legend li { display: inline-flex; align-items: center; gap: 4px; }
+.lg-dot { display: inline-block; width: 9px; height: 9px; border: 1px solid #8A5F3F; }
+.lg-dot.rec { background: #F0B9AE; border-color: #A94B3C; }
+.lg-dot.exp { background: #FDF2EE; border: 1px dashed #C95D4B; }
+.lg-dot.fer { background: #FCF1D8; border-color: #E2C489; }
+.lg-dot.lut { background: #F0EBF8; border-color: #D3C7E8; }
+.lg-dot.fol { background: #EAF1DF; border-color: #C6D6B2; }
+
+/* 기록 목록 */
+.cycle-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: #FBF3E4;
+  border: 2px solid #C0A986;
+  box-shadow: 0 2px 0 rgba(120, 96, 66, .16);
+}
+.cycle-item.editing { border-color: var(--brass); background: #FFF6E4; }
+.cycle-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cycle-range { font-family: var(--pixel); font-size: 12px; color: #3A2A1C; }
+.cycle-meta { font-family: var(--pixel); font-size: 9.5px; color: #8A6E50; }
+.cycle-note { margin: 0; font-family: var(--pixel); font-size: 9.5px; line-height: 1.6; color: #A08A6E; word-break: keep-all; }
+
+@media (max-width: 380px) {
+  .diet-tabs .chip { font-size: 10px; padding: 7px 3px; }
+  .diet-tabs .chip b { font-size: 9px; }
+  .cycle-field-row { flex-direction: column; }
+}
 
 /* ===== 데스크톱 ===== */
 @media (min-width: 900px) {
