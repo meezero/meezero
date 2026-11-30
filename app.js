@@ -2062,7 +2062,8 @@ $('#cycleStart').value = selectedCycleDate;
    ---------------------------------------------------------
    별도 API 없이 앱 안에서만 동작한다.
    · 잔소리: 2.5시간 슬롯 + 오늘 식단 기록 + 체중 증감 + 호르몬 주기(황체기)
-   · 대꾸: 반박 문장의 키워드를 분류해 즉석에서 고른다.
+   · 대꾸: 의도 분류 + 오늘 기록·메뉴판 추천 + 직전 대화(주제·추임새)를 함께 본다.
+     짧은 '응/아니/ㅋㅋ'는 직전 주제를 이어받고, 최근 답장은 다시 쓰지 않는다.
    공개 저장소이므로 예시 문장만 두고 개인 기록은 절대 넣지 않는다.
    ========================================================= */
 const NUDGE_STEP_MIN = 150;   // 2.5시간 단위 슬롯
@@ -2177,122 +2178,6 @@ const NUDGE_LINES = {
   ]
 };
 
-/* 반박 대꾸 — 앞쪽 규칙부터 키워드 적중 수가 많은 쪽을 고른다 */
-const REPLY_RULES = [
-  {
-    key: 'deny',
-    words: ['안 먹', '안먹', '아니', '억울', '안 마셨', '굶었', '못 먹', '안 했', '안함', '안 했어'],
-    lines: [
-      '안 먹었다고? 그럼 이 배는 뭐야',
-      '억울하면 기록을 남겨. 오늘 식단 비어 있잖아',
-      '안 먹은 게 아니라 안 적은 거지?',
-      '그 말 오늘 세 번째야',
-      '안 먹었으면 왜 기운이 없어 보여'
-    ]
-  },
-  {
-    key: 'defend',
-    words: ['곰탕', '고기', '라구', '새우', '삼겹', '계란', '카니보어', '저탄', '키토', '스테이크',
-      '연어', '치즈', '버터', '목살', '닭', '수육', '등심', '차돌', '오리', '장어', '회', '아보카도',
-      '베이컨', '갈비', '찜닭', '족발', '보쌈', '알', '두부'],
-    lines: [
-      '{hit는} 인정. 근데 옆에 밥그릇은 왜?',
-      '{hit는} 좋아. 그건 내가 뭐라 안 해',
-      '{hit가} 나왔으면 곁들임만 조심해',
-      '오, {hit}. 그럼 오늘은 봐줄게',
-      '{hit는} 합격. 디저트만 안 먹으면 완벽'
-    ]
-  },
-  {
-    key: 'hungry',
-    words: ['배고', '출출', '허기', '참는 중', '참고 있'],
-    lines: [
-      '배고픈 건 참을 수 있어. 심심한 건 못 참지',
-      '물 한 잔 마시고 5분만 기다려 봐',
-      '배고프면 계란. 탄수는 아니고',
-      '진짜 배고픔이면 고기부터 찾을 텐데?'
-    ]
-  },
-  {
-    key: 'small',
-    words: ['조금', '한 입', '한입', '반만', '살짝', '한 개', '한개', '맛만'],
-    lines: [
-      '한 입이 쌓이면 한 끼야',
-      '한 입은 없어. 입에 들어가면 한 끼야',
-      '조금씩 먹다가 오늘 다 먹었지?',
-      '그 한 입, 어제도 그랬어'
-    ]
-  },
-  {
-    key: 'later',
-    words: ['내일', '다음 주', '다음주', '담부터', '나중에', '월요일'],
-    lines: [
-      '내일은 오늘의 다른 이름이야',
-      '내일부터는 지난주에도 들었어',
-      '내일 말고 오늘 저녁부터',
-      '그 내일, 몇 번째 미루는 거야?'
-    ]
-  },
-  {
-    key: 'move',
-    words: ['운동', '걸었', '산책', '계단', '달렸', '헬스', '요가', '스트레칭', '만 보', '만보'],
-    lines: [
-      '걸었으면 밥은 더 조심해야지',
-      '운동했다고 치팅은 없어. 그건 거래가 아니야',
-      '좋아, 그럼 오늘은 물까지 챙겨',
-      '걸은 거 인정. 근데 저녁은 아직이잖아'
-    ]
-  },
-  {
-    key: 'tired',
-    words: ['스트레스', '피곤', '잠', '무기력', '우울', '힘들', '야근', '졸려'],
-    lines: [
-      '피곤하면 단 거 땡기지. 그래서 미리 정해 두는 거야',
-      '그럴 땐 밥보다 잠이야',
-      '스트레스 받았으면 먹지 말고 10분만 걸어',
-      '힘든 거 알아. 그래도 탄수는 답이 아니야'
-    ]
-  },
-  {
-    key: 'drink',
-    words: ['커피', '물', '차', '아메리카노', '녹차', '보리차', '탄산수'],
-    lines: [
-      '물 좋아. 커피는 두 잔까지야',
-      '물 마셨으면 이제 밥 얘기 하자',
-      '커피에 시럽 넣었지?',
-      '물만 마셨으면 진짜 잘했네'
-    ]
-  },
-  {
-    key: 'hormone',
-    words: ['생리', '황체', '호르몬', '주기', 'PMS', '피엠에스'],
-    lines: [
-      '그 시기엔 다들 그래. 네 의지 문제가 아니야',
-      '황체기엔 체중이 올라도 정상. 숫자에 울지 마',
-      '그래도 탄수는 참아. 대신 고기를 먹어',
-      '호르몬 탓인 건 맞아. 근데 과자는 아니야'
-    ]
-  },
-  {
-    key: 'weight',
-    words: ['체중', '저울', '몸무게', 'kg', '킬로'],
-    lines: [
-      '저울은 거짓말 안 해. 어제 뭐 먹었는지 말해 줄까?',
-      '숫자 오른 건 부기일 수도 있어. 짠 거부터 줄여',
-      '체중은 결과야. 원인은 식단이지',
-      '내일 아침 공복에 다시 재 봐'
-    ]
-  }
-];
-const REPLY_FALLBACK = [
-  '그래서 오늘 뭐 먹었는데?',
-  '변명은 됐고, 저녁 메뉴부터 정해',
-  '말은 좋아. 기록이 더 좋아',
-  '그 얘기 하려고 그런 건 아니야. 밥 얘기 하자',
-  '흠. 그럼 지금 뭐 하고 있어?',
-  '네 말도 맞아. 근데 탄수는 여전히 아니야'
-];
-
 const CHAT_FACE_SVG = `<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">
   <rect x="1" y="0" width="10" height="2" fill="#2B1D14"/>
   <rect x="0" y="1" width="2" height="7" fill="#2B1D14"/>
@@ -2346,10 +2231,18 @@ function nudgeContext() {
   return { phase: dayPhaseOf(now.getHours()), meals, carbMeal, carbRecent, weightUp, luteal, onTrack };
 }
 
+let recentNudgePicks = [];   // 이번 실행에서 고른 잔소리 (저장 전에도 겹치지 않게)
 function composeNudge(ctx) {
   const c = ctx || nudgeContext();
-  const last = latestChatMsg('nudge');
-  const lastText = last ? last.text : '';
+  /* 최근 잔소리 3개는 다시 고르지 않는다 — 같은 그룹이 연달아 뽑혀도 문장이 겹치지 않게 */
+  const recent = [];
+  const past = chatStore().messages;
+  for (let i = past.length - 1; i >= 0 && recent.length < 3; i--) {
+    if (past[i].role === 'nudge' && recent.indexOf(past[i].text) < 0) recent.push(past[i].text);
+  }
+  for (let i = recentNudgePicks.length - 1; i >= 0 && recent.length < 3; i--) {
+    if (recent.indexOf(recentNudgePicks[i]) < 0) recent.push(recentNudgePicks[i]);
+  }
   const groups = [];
   if (c.carbMeal && c.carbRecent) groups.push('carb');
   if (c.weightUp) groups.push('weightUp');
@@ -2363,17 +2256,26 @@ function composeNudge(ctx) {
   let picked = '';
   let tag = '';
   for (const g of groups) {
-    const pool = (NUDGE_LINES[g] || []).filter(t => t !== lastText);
+    const pool = (NUDGE_LINES[g] || []).filter(t => recent.indexOf(t) < 0);
     if (!pool.length) continue;
     picked = pool[Math.floor(Math.random() * pool.length)];
     tag = g;
     break;
   }
   if (!picked) picked = NUDGE_LINES.common[0];
+  recentNudgePicks.push(picked);
+  if (recentNudgePicks.length > 6) recentNudgePicks = recentNudgePicks.slice(-6);
 
   const menu = c.carbMeal ? menuShort(c.carbMeal.menu) : '그거';
   const kg = c.weightUp ? c.weightUp.delta.toFixed(1) : '0.5';
-  return { text: picked.replace(/\{menu\}/g, menu).replace(/\{kg\}/g, kg).slice(0, 80), tag };
+  /* '{menu}는' 은 받침에 맞춰 조사를 붙인다 (라면는 → 라면은) */
+  const text = picked
+    .replace(/\{menu\}는/g, josa(menu, '은', '는'))
+    .replace(/\{menu\}가/g, josa(menu, '이', '가'))
+    .replace(/\{menu\}/g, menu)
+    .replace(/\{kg\}/g, kg)
+    .slice(0, 80);
+  return { text, tag };
 }
 
 function pushChat(role, text, tag, opts) {
@@ -2413,8 +2315,906 @@ function nudgeTick() {
   return true;
 }
 
+
+/* ---------------------------------------------------------
+   대꾸 엔진 — API 없이 앱 안에서만 도는 티키타카
+   ---------------------------------------------------------
+   · 상황: 지금 시간대 · 오늘 식단(탄수 여부·끼니 수) · 최근 체중 증감 · 주기 단계
+   · 맥락: 직전 캐릭터 말(tag·내용) · 직전 내 말 · 오늘 대화 턴 수
+   · 짧은 추임새(응·아니·아직·ㅋㅋ·ㅠ·몰라·귀찮아·고마워)는 직전 주제를 이어받는다.
+   · 최근 답장 10개는 다시 쓰지 않고, 끝에 되묻기를 섞어 대화를 끊지 않는다.
+   · 메뉴는 실제 메뉴판(KETO_MENUS + 직접 추가)에서 오늘 안 먹은 것으로 고른다.
+   ========================================================= */
+
+/* 음식 이름 — 유혹·식단 대꾸에서 실제 이름을 불러 주려고 길이 긴 것부터 찾는다 */
+const FOOD_WORDS = ['떡볶이', '아이스크림', '삼각김밥', '팬케이크', '크루아상', '샌드위치', '고구마', '감자',
+  '초콜릿', '마카롱', '스크램블', '오믈렛', '설렁탕', '육개장', '스테이크', '삼겹살', '볶음밥', '비빔밥',
+  '김밥', '초밥', '칼국수', '쫄면', '냉면', '우동', '파스타', '피자', '치킨', '과자', '케이크', '도넛',
+  '쿠키', '와플', '호떡', '붕어빵', '시리얼', '토스트', '라면', '국수', '만두', '식빵', '빵', '떡', '밥',
+  '쌀', '곰탕', '라구', '수육', '목살', '등심', '차돌', '갈비', '찜닭', '족발', '보쌈', '닭', '계란',
+  '베이컨', '새우', '연어', '고등어', '삼치', '장어', '치즈', '버터', '아보카도', '두부', '오리',
+  '맥주', '소주', '와인', '막걸리', '하이볼', '콜라', '사이다', '주스', '술'];
+
+/* 시간대별로 먼저 권할 메뉴 갈래 */
+const MENU_PREFER = {
+  morning: ['달걀·치즈', '곁들임', '국물'],
+  lunch: ['소고기', '돼지고기', '국물', '닭고기'],
+  afternoon: ['달걀·치즈', '곁들임'],
+  evening: ['소고기', '돼지고기', '해산물', '국물', '닭고기'],
+  night: ['달걀·치즈', '해산물', '곁들임']
+};
+const WHEN_WORD = { morning: '아침', lunch: '점심', afternoon: '오후', evening: '저녁', night: '야식' };
+
+/* 반박 대꾸 — 앞쪽 규칙부터 적중 수가 많은 쪽을 고른다 */
+const REPLY_RULES = [
+  {
+    key: 'deny',
+    words: ['안 먹', '안먹', '못 먹', '안 마셨', '안 마심', '안 했', '안함', '아니', '억울', '굶었'],
+    lines: (t) => {
+      /* '빵 안 먹었어'처럼 참았다고 말할 때는 같은 tag로 칭찬 쪽으로 받아 준다 */
+      const held = /(안|못)\s*(먹|마셨|마심)/.test(t) && !/아니/.test(t);
+      if (held) return [
+        '안 먹었다고? 그럼 오늘 기록에 그렇게 적어 둬. 말로만 하면 기록이 안 남아',
+        '잘 참았네. 그 한 끼는 내일 아침 저울이 말해 줄 거야',
+        '좋아, 안 먹은 건 인정. 대신 물은 마셨어?',
+        '참은 거 칭찬해. 근데 오늘 남은 끼니는 아직 안 끝났어'
+      ];
+      return [
+        '안 먹었다고? 그럼 이 배는 뭐야',
+        '억울하면 기록을 남겨. 오늘 식단 비어 있잖아',
+        '안 먹은 게 아니라 안 적은 거지?',
+        '그 말 오늘 세 번째야',
+        '안 먹었으면 왜 기운이 없어 보여'
+      ];
+    }
+  },
+  {
+    key: 'defend',
+    words: ['곰탕', '고기', '라구', '새우', '삼겹', '계란', '카니보어', '저탄', '키토', '스테이크',
+      '연어', '치즈', '버터', '목살', '닭', '수육', '등심', '차돌', '오리', '장어', '아보카도',
+      '베이컨', '갈비', '찜닭', '족발', '보쌈', '두부', '설렁탕', '육개장', '스크램블', '오믈렛'],
+    lines: [
+      '{hit:는} 인정. 근데 옆에 밥그릇은 왜?',
+      '{hit:는} 좋아. 그건 내가 뭐라 안 해',
+      '{hit:가} 나왔으면 곁들임만 조심해',
+      '오, {hit}. 그럼 오늘은 봐줄게',
+      '{hit:는} 합격. 디저트만 안 먹으면 완벽',
+      '{hit:가} 들어갔으면 단백질은 충분해. 남은 건 물이야',
+      '{hit:가} 들어갔으면 저탄고지 맞아. {when}도 그렇게 가'
+    ]
+  },
+  {
+    key: 'praise',
+    words: ['참았', '클린', '배불러', '성공', '잘했', '버텼', '해냈', '이겼', '굶었', '해봄', '이김'],
+    lines: [
+      '오, 오늘 좀 하는데. 그럼 {when}까지 버텨 봐',
+      '칭찬은 여기까지. 내일 아침이 진짜 시험이야',
+      '잘 참았어. 근데 배부르다고 방심하면 안 돼',
+      '그 정도면 봐줄 만하지. 대신 기록은 남겨',
+      '그래, 그게 저탄고지야. 계속 가',
+      '지금 잘하고 있으니까 {main:를} 담아 두고 마무리하자'
+    ]
+  },
+  {
+    key: 'alcohol',
+    words: ['술', '맥주', '소주', '와인', '한잔', '회식', '막걸리', '안주', '하이볼', '위스키'],
+    lines: [
+      '술은 안주 때문에 문제야. 안주는 고기로 가',
+      '맥주는 액체 빵이야. 내가 만든 말이야',
+      '마실 거면 물 한 잔씩 사이에 끼워. 다음 날 저울이 덜 화내',
+      '회식은 어쩔 수 없지. 밥만 안 먹으면 돼',
+      '한 잔은 괜찮아. 세 잔부터는 기록에 남는 거야'
+    ]
+  },
+  {
+    key: 'nightSnack',
+    words: ['야식', '밤에', '새벽', '자다가', '자기 전', '밤참', '야식각'],
+    lines: [
+      '이 시간에 먹으면 내일 아침 저울이 다 말해 줄 거야',
+      '야식은 배고파서가 아니라 피곤해서야. 그냥 자',
+      '양치했으면 끝이야. 주방 문 닫아',
+      '먹어야겠으면 고기 한 조각. 밥은 빼',
+      '야식 생각나는 밤엔 물 한 잔 마시고 10분만 버텨'
+    ]
+  },
+  {
+    key: 'sweet',
+    words: ['단 거', '달달', '달콤', '단게', '단 음식', '당기는', '당겨'],
+    lines: [
+      '단 거 당기는 건 그 앞에 뭘 먹었기 때문이야. 밥을 줄여',
+      '달달한 게 땡기면 다크초콜릿 한 조각. 케이크는 아니야',
+      '당길 때는 물부터. 그래도 당기면 계란 하나',
+      '단 거 대신 베리 한 줌. 그 정도는 봐줄게',
+      '그 당김은 잠이 부족하거나 탄수를 먹어서 와'
+    ]
+  },
+  {
+    key: 'carb',
+    words: ['빵', '떡볶이', '라면', '국수', '우동', '냉면', '칼국수', '파스타', '피자', '치킨', '과자',
+      '초콜릿', '초코', '케이크', '아이스크림', '도넛', '쿠키', '마카롱', '와플', '팬케이크', '밥',
+      '쌀', '김밥', '초밥', '떡', '감자', '고구마', '시리얼', '토스트', '샌드위치', '콜라', '사이다',
+      '주스', '치팅', '디저트', '먹고 싶', '땡겨', '먹을래'],
+    lines: (t, c) => {
+      const base = [
+        '{food:는} 맛있지. 근데 그거 먹고 나서 배고픈 건 못 참아',
+        '지금 {food}? 하루 종일 몸이 탄수로 돌아. 대신 {main:를} 먹어',
+        '{food:가} 당기면 {main:로} 대체해. 고기 먹으면 덜 당겨',
+        '{food:는} 오늘 이미 먹은 걸로 칠게. {when}은 고기만',
+        '한 번은 괜찮아. 두 번은 안 돼. {food:는} 한 번으로 끝',
+        '{food} 하나는 봐줄 수 있어. 대신 다음 끼니는 단백질만'
+      ];
+      if (c.carbMeal && c.carbRecent) {
+        base.push('오늘 이미 ' + c.carbMenu + ' 들어갔잖아. {food}까지 가면 답이 없어');
+      }
+      if (c.meals && c.meals.length === 0) {
+        base.push('오늘 기록이 아직 비어 있어. {food} 먹기 전에 한 줄만 적어 봐');
+      }
+      return base;
+    }
+  },
+  {
+    key: 'sorry',
+    words: ['미안', '죄송', '잘못했'],
+    lines: [
+      '미안할 일은 아니야. 다음 끼니를 잘 먹으면 돼',
+      '사과는 됐고 기록해. 그게 진짜 반성이야',
+      '괜찮아. 한 번 넘어졌다고 끝난 거 아니야'
+    ]
+  },
+  {
+    key: 'past',
+    words: ['어제', '그저께', '아까', '지난밤', '어젯밤'],
+    lines: [
+      '어제는 어제고, 오늘 남은 끼니가 진짜야',
+      '그 얘기 하면 어제 기록 열어 볼까?',
+      '지난 일은 됐고 지금 뭐 먹을지 정하자'
+    ]
+  },
+  {
+    key: 'menu',
+    words: ['뭐 먹', '뭐먹', '메뉴', '추천', '골라', '뽑아', '배달', '시켜 먹', '뭐 해 먹', '뭐해먹', '저녁 뭐', '점심 뭐', '아침 뭐', '밥 뭐', '메뉴판',
+      '저녁은', '점심은', '아침은', '저녁 메뉴', '점심 메뉴', '아침 메뉴'],
+    lines: (t, c) => {
+      const base = [
+        '{main} 어때. 메뉴판 열어서 그대로 담으면 돼',
+        '{main} 아니면 {alt}. 둘 중에 하나 골라',
+        '{when}은 {main}. 괜찮으면 메뉴판에서 바로 담아',
+        '오늘 안 먹은 걸로 골랐어. {main}, 이걸로 가자',
+        '고민 길어지면 결국 탄수야. {main}부터 집어',
+        '{main:를} 추천해. 대신 밥은 빼고'
+      ];
+      if (c.meals && c.meals.length === 0) {
+        base.push('오늘 아직 아무것도 안 적었네. {main}부터 담고 기록해');
+      }
+      if (c.carbMeal && c.carbRecent) {
+        base.push('오늘 ' + c.carbMenu + ' 들어갔으니 {when}은 {main:로} 확실하게');
+      }
+      if (c.weightUp) {
+        base.push('어제보다 ' + c.kg + 'kg 올랐지? 오늘은 {main:로} 짠 거 없이 가');
+      }
+      return base;
+    }
+  },
+  {
+    key: 'hungry',
+    words: ['배고', '출출', '허기', '참는 중', '참고 있', '배꼽'],
+    lines: [
+      '배고픈 건 참을 수 있어. 심심한 건 못 참지',
+      '물 한 잔 마시고 5분만 기다려 봐',
+      '배고프면 계란. 탄수는 아니고',
+      '진짜 배고픔이면 고기부터 찾을 텐데?',
+      '{main:를} 반만 미리 먹어 두면 {when}에 안 터져',
+      '배고픈 거랑 심심한 거, 구분하고 있지?'
+    ]
+  },
+  {
+    key: 'small',
+    words: ['조금', '한 입', '한입', '반만', '살짝', '한 개', '한개', '맛만', '한 조각'],
+    lines: [
+      '한 입이 쌓이면 한 끼야',
+      '한 입은 없어. 입에 들어가면 한 끼야',
+      '조금씩 먹다가 오늘 다 먹었지?',
+      '그 한 입, 어제도 그랬어',
+      '한 입 먹을 거면 {main} 한 조각. 과자는 아니야'
+    ]
+  },
+  {
+    key: 'plan',
+    words: ['약속', '외식', '모임', '나들이', '여행', '주말에'],
+    lines: [
+      '외식은 피할 수 없지. 밥·면만 안 시키면 돼',
+      '약속 있으면 미리 단백질 먹고 가. 덜 당겨',
+      '모임에서 안 먹으면 눈치 보이지. 고기랑 채소 위주로',
+      '나가기 전에 물 한 잔. 돌아와서 기록까지가 한 세트야'
+    ]
+  },
+  {
+    key: 'later',
+    words: ['내일', '다음 주', '다음주', '담부터', '나중에', '월요일', '주말부터'],
+    lines: [
+      '내일은 오늘의 다른 이름이야',
+      '내일부터는 지난주에도 들었어',
+      '내일 말고 오늘 {when}부터',
+      '그 내일, 몇 번째 미루는 거야?',
+      '미루는 동안 체중은 안 미뤄 줘'
+    ]
+  },
+  {
+    key: 'giveUp',
+    words: ['귀찮', '포기', '망했', '망함', '에라', '지겨', '질려', '그만둘', '때려쳐', '안 할래',
+      '놨어', '실패', '망친'],
+    lines: (t, c) => {
+      const base = [
+        '망했다고? 오늘 남은 끼니는 아직 네 편이야',
+        '포기하는 순간부터가 진짜 망하는 거야. 다음 끼니만 잡아',
+        '귀찮은 거 알아. 그래서 메뉴를 미리 정해 두는 거야. {main}',
+        '지겨우면 기록만 해. 한 줄이면 돼',
+        '에라 모르겠다? 그 말 하고 나서 제일 먼저 손 가는 게 배달 앱이야'
+      ];
+      if (c.carbMeal) base.push('오늘 ' + c.carbMenu + ' 들어간 건 알겠어. 근데 하루는 아직 안 끝났어');
+      return base;
+    }
+  },
+  {
+    key: 'hormone',
+    words: ['생리', '황체', '호르몬', '주기', 'PMS', '피엠에스', '생리전'],
+    lines: (t, c) => {
+      const base = [
+        '그 시기엔 다들 그래. 네 의지 문제가 아니야',
+        '황체기엔 체중이 올라도 정상. 숫자에 울지 마',
+        '그래도 탄수는 참아. 대신 고기를 먹어',
+        '호르몬 탓인 건 맞아. 근데 과자는 아니야',
+        '이 시기엔 식욕 커지는 거 알아. 그래서 메뉴를 미리 정해 두는 거야',
+        '단 거 대신 {main:를} 미리 담아 둬. 그러면 덜 당겨'
+      ];
+      if (c.cycleLabel) base.push('지금 ' + c.cycleLabel + '이야. 단 거 대신 {main:를} 담아 둬');
+      return base;
+    }
+  },
+  {
+    key: 'tired',
+    words: ['피곤', '무기력', '우울', '야근', '졸려', '스트레스', '지쳐', '녹초', '힘들', '잠이'],
+    lines: [
+      '피곤하면 단 거 땡기지. 그래서 미리 정해 두는 거야',
+      '그럴 땐 밥보다 잠이야',
+      '스트레스 받았으면 먹지 말고 10분만 걸어',
+      '힘든 거 알아. 그래도 탄수는 답이 아니야',
+      '졸릴 때 단 거 먹으면 30분 뒤에 더 졸려',
+      '오늘은 무리하지 마. 대신 물은 챙겨'
+    ]
+  },
+  {
+    key: 'move',
+    words: ['운동', '걸었', '산책', '계단', '달렸', '헬스', '요가', '스트레칭', '만 보', '만보'],
+    lines: [
+      '걸었으면 밥은 더 조심해야지',
+      '운동했다고 치팅은 없어. 그건 거래가 아니야',
+      '좋아, 그럼 오늘은 물까지 챙겨',
+      '걸은 거 인정. 근데 {when}은 아직이잖아',
+      '운동한 날은 단백질을 더 챙겨. 고기로 가'
+    ]
+  },
+  {
+    key: 'drink',
+    words: ['커피', '물', '차', '아메리카노', '녹차', '보리차', '탄산수', '물만'],
+    lines: [
+      '물 좋아. 커피는 두 잔까지야',
+      '물 마셨으면 이제 밥 얘기 하자',
+      '커피에 시럽 넣었지?',
+      '물만 마셨으면 진짜 잘했네',
+      '물 마시는 습관이 제일 싸게 먹히는 거야. 계속 해'
+    ]
+  },
+  {
+    key: 'weight',
+    words: ['체중', '저울', '몸무게', 'kg', '킬로', '살쪘', '살찐', '뚱'],
+    lines: [
+      '저울은 거짓말 안 해. 어제 뭐 먹었는지 말해 줄까?',
+      '숫자 오른 건 부기일 수도 있어. 짠 거부터 줄여',
+      '체중은 결과야. 원인은 식단이지',
+      '내일 아침 공복에 다시 재 봐',
+      '하루 숫자로 판단하지 마. 일주일 흐름으로 봐',
+      '무게보다 옷이 먼저 말해 줄 때가 있어'
+    ]
+  },
+  {
+    key: 'sleep',
+    words: ['자야', '잘 자', '불면', '잠이 안', '밤새', '새벽까지'],
+    lines: [
+      '그럼 지금 자. 내일 아침 저울이 더 정직해',
+      '잠이 안 오면 폰 내려놓고 물 한 잔. 냉장고는 열지 말고',
+      '자는 동안이 제일 굶기 편해. 그냥 자',
+      '잠 줄이면 단 거 당겨. 오늘은 일찍 자'
+    ]
+  },
+  {
+    key: 'sick',
+    words: ['아파', '아프', '두통', '속이 안', '체했', '설사', '감기', '병원', '열이', '어지',
+      '메스꺼', '토할'],
+    lines: [
+      '아픈 날은 다이어트고 뭐고 없어. 물이랑 잠',
+      '몸이 아프면 탄수도 약이야. 오늘은 회복이 먼저',
+      '병원 갈 정도면 가. 식단은 그다음이야',
+      '속 안 좋으면 죽이나 면이 낫지. 오늘은 봐줄게'
+    ]
+  },
+  {
+    key: 'ask',
+    words: ['?', '어때', '괜찮', '먹어도', '될까', '왜', '맞아', '그래?', '어떻게'],
+    lines: (t) => {
+      if (/왜/.test(t)) return [
+        '왜냐면 탄수는 배고픔을 다시 부르거든. 그게 시작이야',
+        '왜냐고? 어제 저녁을 떠올려 봐. 답 거기 있어',
+        '이유는 하나야. 그게 또 당기니까'
+      ];
+      if (/(먹어도|괜찮|될까|돼)/.test(t)) return [
+        '먹어도 되냐고 물을 때는 이미 답을 알고 있는 거야',
+        '괜찮냐고? 지금 네 기록 보면 답 나와 있어',
+        '{main:가} 안전해. 그쪽으로 가',
+        '한 번은 봐줄게. 대신 다음 끼니는 단백질만'
+      ];
+      return [
+        '어때? 지금 기준으로는 {main} 쪽이 안전해',
+        '내 말이 맞냐고? 기록이 맞는 거지. 나는 그걸 읽을 뿐이야',
+        '된다 안 된다는 네가 정하는 거야. 대신 결과도 네 거야',
+        '그건 네 기록이 답해 줄 거야'
+      ];
+    }
+  },
+  {
+    key: 'greet',
+    words: ['안녕', '뭐해', '심심', '하이', '반가', '왔어', '출근', '퇴근', '일어났'],
+    lines: [
+      '왔어? 오늘 식단부터 보자',
+      '뭐해? 네 기록 보고 있었지',
+      '심심하면 메뉴판이나 봐. 배고픈 건지 심심한 건지 확인하게',
+      '안녕. 오늘 탄수 몇 번 갔는지부터 말해 봐',
+      '왔으면 물 한 잔. 그다음에 밥 얘기'
+    ]
+  },
+  {
+    key: 'tease',
+    words: ['팩폭', '잔소리', '미워', '싫어', '시끄러', '너 뭐', '누구야', 'AI', '로봇', '똑똑',
+      '말 많'],
+    lines: [
+      '미워해도 돼. {when}에 밥 안 먹으면 나는 조용해져',
+      '잔소리 아니야. 네 기록을 읽어 주는 거야',
+      '시끄럽다고? 그럼 기록을 안 남기지 그래',
+      '나는 그냥 서재에 사는 애야. 너 대신 기록 읽는',
+      '팩폭 원하면 더 해 줄 수 있는데, 지금?'
+    ]
+  },
+  {
+    key: 'aegyo',
+    words: ['좋아해', '사랑', '예뻐', '귀여', '최고', '멋져'],
+    lines: [
+      '칭찬 감사. 근데 칭찬으로 {when}은 안 넘어가',
+      '그 말 들으면 내가 봐줄 것 같지? 기록부터',
+      '나보다 네 {when}을 더 사랑해. 메뉴 골라',
+      '고마워. 그 마음으로 물 한 잔만'
+    ]
+  },
+  {
+    key: 'fast',
+    words: ['단식', '굶을', '굶어', '굶는', '한 끼 거를', '스킵', '패스'],
+    lines: [
+      '굶는 건 답이 아니야. 곁들임만 줄여',
+      '단식은 계획이 있을 때만. 즉흥 단식은 폭식 예약이야',
+      '한 끼 거르면 다음 끼니에 몰아 먹지? 그게 문제야',
+      '굶으면 근육부터 빠져. 고기 먹어'
+    ]
+  },
+  {
+    key: 'thanks',
+    words: ['고마', '땡큐', 'ㄱㅅ', '고맙'],
+    lines: [
+      '고맙긴. {when}에 밥 안 먹으면 그걸로 됐어',
+      '그 말 들으려고 하는 거 아니야. 근데 기분은 좋네',
+      '됐고, 물이나 마셔',
+      '고마우면 메뉴판에서 하나 담아'
+    ]
+  },
+  {
+    key: 'body',
+    words: ['뱃살', '얼굴', '붓', '부어', '핏', '옷이', '거울'],
+    lines: [
+      '붓는 건 대개 짠 거랑 탄수야. 이틀만 줄여 봐',
+      '얼굴이 부으면 물을 줄이는 게 아니라 더 마셔',
+      '거울보다 기록을 봐. 기록이 더 정직해',
+      '뱃살은 마지막에 빠져. 순서가 그래',
+      '옷이 헐렁해지면 그게 진짜야. 저울보다 먼저 와'
+    ]
+  },
+  {
+    key: 'idk',
+    words: ['몰라', '모르겠', '글쎄'],
+    lines: [
+      '몰라 하면 내가 정해 줄게. {main}',
+      '모르겠으면 메뉴판 열어. 고민 길면 결국 탄수야',
+      '글쎄? 그럼 오늘 기록부터 봐. 답 거기 있어'
+    ]
+  }
+];
+
+/* 규칙에 안 걸렸을 때 — 그래도 대화는 이어지게 */
+const REPLY_FALLBACK = (t, c) => {
+  const base = [
+    '그래서 오늘 뭐 먹었는데?',
+    '변명은 됐고, {when} 메뉴부터 정해. {main} 어때?',
+    '말은 좋아. 기록이 더 좋아',
+    '흠. 그럼 지금 뭐 하고 있어?',
+    '네 말도 맞아. 근데 탄수는 여전히 아니야',
+    '오늘 {n}끼 적었네. 남은 끼니는 어떻게 갈 건데?',
+    '{main} 아니면 {alt}. 고민 길어지면 둘 다 안 되니까 빨리 골라'
+  ];
+  if (c.luteal) base.push('이 시기면 그렇게 나오는 게 당연해. 탄수만 참아');
+  if (c.weightUp) base.push('어제보다 ' + c.kg + 'kg 올라 있었어. 오늘은 짠 거 줄이자');
+  return base;
+};
+
+/* 답장 끝에 가끔 붙이는 되묻기 — 같은 말이 반복되지 않게 최근 답장에서 걸러 낸다 */
+const REPLY_TAILS = [
+  '그럼 {when}은?',
+  '대신 뭐 마실 건데?',
+  '메뉴판에서 하나 뽑아 줄까?',
+  '오늘 기록은 누가 적어?',
+  '물은 마셨어?',
+  '지금 배고픈 거야, 심심한 거야?',
+  '그래서 {when} 뭐 먹을 거야?',
+  '그래서 오늘 어떻게 할 건데?',
+  '{main} 어때?',
+  '한 줄만 적어 봐'
+];
+
+/* 짧은 추임새 — 이건 직전 캐릭터 말의 주제를 이어받는다 */
+const ECHO_SETS = [
+  { key: 'yes', words: ['응', '엉', 'ㅇㅇ', '어', '그래', '맞아', '맞지', '당연', '콜', '오키', 'ㅇㅋ',
+    '네', '넵', '예', '그치', '그렇지', '맞음', '굿', '좋아', '알겠어', '알았어'] },
+  { key: 'no', words: ['아니', '아냐', '아니야', '아뇨', '노', '안 그랬', '안그랬', '아니거든',
+    '안 했어', '안했어', '못 했어'] },
+  { key: 'yet', words: ['아직', '아직은', '아직 안'] },
+  { key: 'idk', words: ['몰라', '모르겠', '글쎄', '글쎄다'] },
+  { key: 'laugh', words: ['ㅋㅋ', 'ㅎㅎ', '웃겨', 'ㅋㅋㅋ'] },
+  { key: 'sigh', words: ['ㅠ', 'ㅜ', '하아', '휴'] },
+  { key: 'tired', words: ['귀찮', '귀찮아', '싫어', '싫다', '하기 싫'] },
+  { key: 'thanks', words: ['고마워', '고맙', '땡큐', 'ㄱㅅ', '고마'] }
+];
+
+/* 직전 캐릭터 말(tag)에 이어 붙이는 대꾸 — yes / no / any(ㅋㅋ·ㅠ·몰라 등) */
+const FOLLOW_UP = {
+  carb: {
+    yes: ['그래, 빵 얘기 여기서 끝. {when}은 고기로 가', '좋아. 그럼 오늘 탄수는 거기까지야. 남은 끼니는 단백질로'],
+    no: ['아니면 말고. 그럼 지금 뭐 먹은 건데?', '안 먹었으면 잘했네. {main:를} 담아 둬'],
+    yet: ['아직이면 지금 정하자. {main} 어때?', '아직 안 먹었으면 잘됐네. {main:를} 담아 둬'],
+    any: ['빵 얘기 나온 김에 정하자. {main} 어때?', '그 얘기 하다가 또 빵 먹지 말고, {main:로} 가']
+  },
+  menu: {
+    yes: ['좋아. 메뉴판에서 {main:를} 담아. 그대로 가는 거야', '그럼 {main}. 지금 담으면 {when}에 고민 안 해도 돼'],
+    no: ['그럼 {alt}? 둘 중 하나는 골라야지', '아니면 네가 하나 말해 봐. 내가 봐 줄게'],
+    yet: ['아직 안 정했으면 {main:로} 가. 오늘 안 먹은 걸로 골랐어', '아직이면 지금 담아. {main}, 이걸로 가자'],
+    any: ['{main} 아니면 {alt}. 이 둘 중에 골라', '메뉴판 열어. 오늘 안 먹은 걸로 골랐어']
+  },
+  noMeal: {
+    yes: ['그래, 지금이라도 적어. 뭐 먹었는지 한 줄이면 돼', '좋아. 기록부터. 안 적으면 오늘 없던 일이 돼'],
+    no: ['안 적었으면 지금 적어. 기억날 때', '아니라니. 그럼 오늘 아무것도 안 먹은 거야?'],
+    yet: ['아직이면 지금 적어. 뭐 먹은 거 없어?', '아직이라니. 그럼 지금부터 한 줄 적으면 돼'],
+    any: ['기록이 없으면 나도 반박할 게 없어. 한 줄만 적어 봐', '오늘 먹은 거 하나만 적자. 그것부터']
+  },
+  weightUp: {
+    yes: ['그래, 숫자는 숫자야. 오늘 짠 거부터 줄여', '응. 물 늘리고 국물은 줄여. 이틀이면 빠져'],
+    no: ['그럼 부기겠네. 하루 이틀 보면 알아', '아니면 좋고. 그래도 짠 거는 조심해'],
+    any: ['저울 숫자는 하루로 판단하지 마. 흐름으로 봐', '체중은 결과야. 원인은 어제 {when}이지']
+  },
+  luteal: {
+    yes: ['그래, 이 시기엔 다들 그래. 네 의지 문제 아니야', '응. 그래서 지금은 참는 것보다 미리 정해 두는 게 나아'],
+    no: ['아니면 더 좋고. 그래도 단 거 당기면 물부터', '그럼 몸이 편한 거지. 오늘은 그대로 가'],
+    any: ['이 시기엔 체중이 올라도 정상이야. 숫자에 울지 마', '호르몬이 부르는 단 거, 물로 달래']
+  },
+  onTrack: {
+    yes: ['그래, 오늘 잘 가고 있어. {when}만 그대로', '좋아. 이 흐름 유지하면 저울이 조용해져'],
+    no: ['그럼 지금부터 다시 잡으면 돼. 늦지 않았어', '아니면 오늘 남은 끼니가 기회야'],
+    any: ['오늘 기록 좋던데. 밥만 안 더하면 완벽이야', '이대로만 가자. 내가 뭐라 할 것도 없네']
+  },
+  morning: {
+    yes: ['좋아. 아침은 계란·베이컨으로 가. 탄수 없이', '그래. 커피만 말고 단백질 하나는 챙겨'],
+    no: ['아니면 지금이라도 계란 하나. 그게 점심을 살려', '안 먹었으면 점심에 몰아 먹지 말고 나눠'],
+    any: ['아침부터 빵 생각나지? 계란부터 가', '아침 거르면 점심에 몰아 먹어. 조금이라도 챙겨']
+  },
+  lunch: {
+    yes: ['그래. 점심은 고기 위주로, 밥은 반 공기만', '좋아. 국물은 건더기 위주로 먹어'],
+    no: ['안 먹었으면 지금 단백질부터. 면은 말고', '점심 걸렀으면 {when}에 몰아 먹지 마'],
+    any: ['점심 먹고 졸리면 탄수 탓이야', '식당에서 밥그릇 먼저 비우지 마']
+  },
+  afternoon: {
+    yes: ['그래. 오후엔 물 한 잔, 커피는 한 잔만', '좋아. 간식 대신 물부터'],
+    no: ['그럼 지금이라도 물. 3시 습관은 끊어', '아니면 좋고. 대신 냉장고 문은 닫아 둬'],
+    any: ['오후 3시에 습관적으로 냉장고 열지?', '단 거 당기는 건 잠이 부족해서야']
+  },
+  evening: {
+    yes: ['그래. {when}은 고기랑 채소로 가', '좋아. 밥은 반 공기, 아니면 아예 빼'],
+    no: ['그럼 지금 정해. 배달 앱 켜기 전에', '아니면 뭐 먹을 건데? 지금 말해'],
+    any: ['{when} 메뉴 지금 미리 정해 둬. 나중엔 배달 앱 켜게 돼', '{when} 늦게 먹으면 아침에 부어']
+  },
+  night: {
+    yes: ['그래, 그럼 양치하고 주방 문 닫아', '좋아. 물 한 잔만 마시고 자'],
+    no: ['안 먹었으면 그걸로 됐어. 이제 자', '아니면 좋고. 내일 아침 저울이 조용하겠네'],
+    any: ['이 시간엔 배고픈 게 아니라 피곤한 거야', '야식 생각나면 양치부터 해']
+  },
+  common: {
+    yes: ['그래. 그럼 오늘 남은 끼니만 잘 잡자', '좋아. 말로만 끝내지 말고 기록까지'],
+    no: ['아니면 뭔데? 말해 봐, 안 물고 늘어질게', '그럼 지금 상태부터 정리하자'],
+    any: ['그래서 오늘 {when}은 뭐야?', '기록부터 보자. 거기 답이 있어']
+  },
+  hungry: {
+    yes: ['그래, 배고픈 거면 계란. 탄수 말고', '좋아. 물 한 잔 먼저, 5분만 기다려'],
+    no: ['그럼 심심한 거지. 그건 밥으로 풀면 안 돼', '아니면 물만 마셔. 진짜 배고픔이면 다시 와'],
+    any: ['배고픈 거랑 심심한 거, 구분하고 있지?', '{main:를} 반만 먹어 두면 {when}에 안 터져']
+  },
+  deny: {
+    yes: ['그래, 그럼 기록해. 안 적으면 없는 거야', '좋아. 억울하면 적어 둬'],
+    no: ['그럼 뭐 먹은 건데? 말해 봐', '아니라니. 오늘 식단 비어 있는데?'],
+    any: ['기록이 없으면 반박도 없어', '억울하면 오늘 먹은 거 적어 봐']
+  },
+  defend: {
+    yes: ['그래, 그건 인정. 곁들임만 조심해', '좋아. 옆에 밥그릇만 없으면 완벽'],
+    no: ['아니면 뭐? 굶었어?', '안 먹었다고? 그럼 기운은 어디서 나'],
+    any: ['고기 먹었으면 됐어. 디저트만 참아', '{when}도 그렇게 가']
+  },
+  praise: {
+    yes: ['그래, 잘했어. 근데 내일 아침이 진짜야', '좋아. 그 정도면 봐줄 만하지'],
+    no: ['아니면 뭐야. 뭐 먹었는데?', '칭찬 회수. 뭐 먹었는지 말해'],
+    any: ['잘 참았네. 대신 방심은 금지', '그 한 끼가 내일 저울에서 말해 줄 거야']
+  },
+  giveUp: {
+    yes: ['그래, 망한 날도 있지. 다음 끼니만 잡아', '응. 오늘 다 망한 거 아니야. 남은 끼니 있어'],
+    no: ['안 망했으면 좋고. 그럼 계속 가', '그럼 뭐가 문제야? 하나만 말해'],
+    any: ['포기하는 순간부터가 진짜야. 지금 하나만 정하자', '에라 모르겠다 하면 배달 앱부터 켜지더라']
+  },
+  tired: {
+    yes: ['그래, 피곤하면 단 거 땡기지. 그래서 미리 정하는 거야', '응. 그럴 땐 밥보다 잠이야'],
+    no: ['아니면 좋고. 그래도 물은 마셔', '그럼 오늘은 무리하지 마'],
+    any: ['힘든 거 알아. 그래도 탄수는 답이 아니야', '10분만 걸어 봐. 냉장고보다 낫다']
+  },
+  weight: {
+    yes: ['그래, 숫자 오른 건 부기일 수도 있어. 짠 거 줄여', '응. 내일 아침 공복에 다시 재 봐'],
+    no: ['안 쪘으면 좋고. 흐름만 보면 돼', '그럼 어제 뭐 먹었는지나 보자'],
+    any: ['저울은 거짓말 안 해. 어제 {when}이 답이야', '체중은 결과야. 원인은 식단이지']
+  },
+  hormone: {
+    yes: ['그래, 그 시기엔 네 탓 아니야. 대신 탄수만 참아', '응. 체중 올라도 정상이니까 숫자에 울지 마'],
+    no: ['아니면 좋고. 몸 상태만 봐', '그럼 오늘 컨디션은 어때'],
+    any: ['호르몬 탓인 건 맞아. 근데 과자는 아니야', '이 시기엔 미리 정해 두는 게 제일 편해']
+  },
+  move: {
+    yes: ['그래, 걸었으면 밥은 더 조심', '좋아. 물까지 챙기면 오늘 합격'],
+    no: ['안 걸었으면 지금 10분만. 그게 제일 싸', '그럼 {when} 먹고라도 한 바퀴 돌아'],
+    any: ['운동했다고 치팅은 없어. 거래가 아니야', '만 보 걸었으면 {when}은 고기로']
+  },
+  small: {
+    yes: ['그래, 한 입. 그게 쌓이면 한 끼야', '좋아. 그 한 입이 오늘로 끝나면 봐줄게'],
+    no: ['안 먹었으면 됐어. 그걸로 끝', '그럼 그 얘기는 접자'],
+    any: ['한 입은 없어. 입에 들어가면 한 끼야', '조금씩 먹다가 오늘 다 먹지']
+  },
+  later: {
+    yes: ['그래, 내일은 오늘의 다른 이름이야', '응. 내일 말고 오늘 {when}부터'],
+    no: ['안 미루면 좋고. 그럼 지금 정하자', '그럼 오늘 뭐 할 건데?'],
+    any: ['그 내일, 몇 번째 미루는 거야?', '내일부터는 지난주에도 들었어']
+  },
+  ask: {
+    yes: ['그래, 내 말이 맞아. 기록이 그렇게 말해', '응. 그래서 지금 정하자는 거야'],
+    no: ['아니면 네 말이 맞나 보지. 뭐가 달라?', '그럼 어떻게 생각하는데'],
+    any: ['왜냐면 탄수는 배고픔을 다시 불러', '답은 네 기록에 있어. 같이 볼까']
+  },
+  greet: {
+    yes: ['그래, 왔으면 오늘 기록부터 보자', '좋아. 오늘 {when}은 뭐야?'],
+    no: ['그럼 뭐 하고 있었어?', '아니면 말고. 오늘 먹은 건?'],
+    any: ['오늘 탄수 몇 번 갔는지부터 말해 봐', '심심하면 메뉴판이나 봐']
+  },
+  tease: {
+    yes: ['그래, 미워해도 돼. {when}에 밥 안 먹으면 조용해질게', '좋아. 잔소리는 여기까지'],
+    no: ['그럼 내가 뭐라 해야 하는데? 기록이 그렇잖아', '아니면 말고. 대신 메뉴는 골라'],
+    any: ['나는 그냥 기록 읽는 애야. 네가 쓴 거', '시끄러우면 기록을 안 남기지 그래']
+  },
+  idk: {
+    yes: ['그래, 몰라도 돼. 내가 정해 줄게. {main}', '좋아. {main:를} 담아 두고 생각해'],
+    no: ['모르면 메뉴판 열어. 고민 길면 결국 탄수야', '몰라 하지 말고 하나만 골라'],
+    any: ['몰라 하면 내가 정해 줄게. {main}', '모르겠으면 메뉴판 열어']
+  },
+  drink: {
+    yes: ['그래, 물 좋아. 커피는 두 잔까지', '좋아. 그 습관이 제일 싸게 먹혀'],
+    no: ['안 마셨으면 지금 한 잔. 그것부터', '그럼 물부터 마셔'],
+    any: ['물 마셨어? 밥보다 물부터', '커피에 시럽 넣었지?']
+  },
+  alcohol: {
+    yes: ['그래, 마실 거면 물 한 잔씩 사이에 끼워', '좋아. 안주만 고기로'],
+    no: ['안 마셨으면 그게 제일 좋아', '그럼 오늘은 물로 가'],
+    any: ['술은 다음 날 몸이 붙어. 안주가 문제야', '맥주는 액체 빵이야']
+  },
+  nightSnack: {
+    yes: ['그래, 그럼 양치부터. 그게 제일 빨라', '좋아. 물 한 잔 마시고 10분만 버텨'],
+    no: ['안 먹었으면 잘했어. 이제 자', '그럼 주방 문 닫고 들어와'],
+    any: ['이 시간엔 배고픈 게 아니라 피곤한 거야', '야식 하나가 내일 아침 저울에 남아']
+  },
+  generic: {
+    yes: ['그래, 그럼 오늘 남은 끼니나 정하자', '좋아. 그 말 믿는다'],
+    no: ['아니면 뭔데? 말해 봐', '그럼 지금 상태부터 정리하자'],
+    yet: ['아직이면 지금 정하면 돼. {when} 뭐 먹을 거야?', '그럼 지금부터 하자. 기록 한 줄이면 돼'],
+    any: ['그래서 오늘 {when}은 뭐야?', '그 말 하러 온 거 아니지. 메뉴 골라']
+  }
+};
+
+const ECHO_IDK = [
+  '몰라 하면 내가 정해 줄게. {main}',
+  '모르겠으면 메뉴판 열어. 고민 길어지면 결국 탄수야',
+  '글쎄? 그럼 오늘 기록이나 봐. 답 거기 있어',
+  '몰라도 돼. 대신 지금 뭐 먹을지는 정하자'
+];
+const ECHO_LAUGH = [
+  'ㅋㅋ 웃지 말고 대답해. 오늘 {when} 뭐 먹을 거야?',
+  '웃을 일이야? {when}은 아직 안 정했잖아',
+  'ㅋㅋ 좋아, 그 웃음 유지하고 메뉴판에서 하나 골라',
+  'ㅋㅋ 넘어가려는 거 다 보여. 기록은?'
+];
+const ECHO_SIGH = [
+  'ㅠ 하지 마. {main}이라도 담아. 먹고 나면 기분 낫다',
+  '울지 말고. 오늘 기록 아직 안 끝났어',
+  '그 표정이면 단 거 당기는 거지. 물부터',
+  'ㅠㅠ 보여도 밥은 안 된다. 대신 고기'
+];
+const ECHO_TIRED = [
+  '귀찮은 거 알아. 그래서 메뉴 미리 정해 두는 거야. {main}',
+  '귀찮으면 기록만 해. 먹은 거 한 줄',
+  '그 귀찮음이 결국 배달 앱 켜. 메뉴판부터 열어',
+  '하기 싫은 날은 물만 챙겨도 절반은 한 거야'
+];
+const ECHO_THANKS = [
+  '고맙긴. {when}에 밥 안 늘었으면 됐어',
+  '고마우면 {when}에 밥 안 먹는 걸로 갚아',
+  '됐고, 물 마셔',
+  '그 말 들으려고 잔소리하는 거 아니야. 근데 기분은 좋네'
+];
+const ECHO_DEEP = {
+  yes: ['응, 그럼 정한 거야. 메뉴판에서 {main:를} 담아. 말로 끝내면 안 돼',
+    '그래. 두 번 말 안 할게. {main}, 지금 담아'],
+  no: ['아니면 말고. 대신 지금 뭐 할 건데?', '그럼 안 하는 거지. 기록에도 안 남는 거고'],
+  any: ['말은 됐고 행동 하나만 해. 메뉴판 열거나 물 한 잔',
+    '이 얘기 세 번째야. 지금 하나만 정하자']
+};
+
+/* 같은 말을 두 번 보낼 때 — 대화가 막혔다는 신호로 읽는다 */
+const REPLY_REPEAT = [
+  '같은 말 또 하네. 그만큼 간절한 거야?',
+  '방금 그 말 했어. 나는 기억해',
+  '두 번 말할 거면 한 번만 행동해. {main} 어때?',
+  '반복하면 통할 줄 알았지? 기록은 안 바뀌어',
+  '같은 얘기 두 번은 나도 대답이 똑같아. {when} 메뉴나 정하자',
+  '그 말 세 번째면 나도 물러설 데가 없네. {main:로} 가자',
+  '같은 말을 반복하는 동안 {when}은 가까워져',
+  '한 번 더 하면 나는 {main:를} 대신 담아 줄게'
+];
+
+/* ---------- 대화 상태 읽기 ---------- */
+
+/* 캐릭터(잔소리·대꾸)가 마지막으로 한 말 */
+function lastThemMsg() {
+  const msgs = chatStore().messages;
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role !== 'user') return msgs[i];
+  return null;
+}
+function lastUserMsg() {
+  const msgs = chatStore().messages;
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') return msgs[i];
+  return null;
+}
+const isEchoTag = tag => String(tag || '').indexOf('echo') === 0;
+
+/* 직전 '주제'가 있는 캐릭터 말 — 추임새 답장은 건너뛰고 실제 화제를 찾는다 */
+function lastTopicMsg() {
+  const msgs = chatStore().messages;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role === 'user' || isEchoTag(m.tag)) continue;
+    return m;
+  }
+  return null;
+}
+
+/* 연속 추임새 깊이 — '응'만 두 번 반복하면 더 구체적으로 밀어붙인다 */
+function echoStreak() {
+  const msgs = chatStore().messages;
+  let n = 0;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role === 'user') continue;
+    if (isEchoTag(m.tag)) { n++; continue; }
+    break;
+  }
+  return n;
+}
+
+/* 최근 캐릭터 답장(잔소리 포함) — 같은 문장을 다시 쓰지 않으려고 */
+function recentThemTexts(n) {
+  const msgs = chatStore().messages;
+  const out = [];
+  for (let i = msgs.length - 1; i >= 0 && out.length < n; i--) {
+    if (msgs[i].role !== 'user') out.push(msgs[i].text);
+  }
+  return out;
+}
+
+/* 오늘 안 먹은 메뉴에서 두 개 — 마지막으로 권한 메뉴는 다시 권하지 않는다 */
+let lastMenuIdea = '';
+function suggestMenus(c) {
+  const eaten = new Set((c.meals || []).map(m => menuShort(m.menu)));
+  let pool = allMenus().filter(m => !isCarbMenu(m.name) && !eaten.has(menuShort(m.name)));
+  if (!pool.length) pool = allMenus().filter(m => !isCarbMenu(m.name));
+  if (!pool.length) pool = allMenus();
+  const prefer = MENU_PREFER[c.phase] || [];
+  const pref = pool.filter(m => prefer.indexOf(m.cat) >= 0);
+  let base = (pref.length ? pref : pool).filter(m => m.name !== lastMenuIdea);
+  if (!base.length) base = pool;
+  const first = base[Math.floor(Math.random() * base.length)];
+  lastMenuIdea = first.name;
+  const rest = pool.filter(m => m.key !== first.key && m.name !== first.name);
+  const second = rest.length ? rest[Math.floor(Math.random() * rest.length)] : first;
+  return { main: stripParen(first.name).replace(/\s+/g, ' ').trim(), alt: stripParen(second.name).replace(/\s+/g, ' ').trim() };
+}
+
+/* 문장 안에서 가장 긴 음식 이름 하나 (없으면 빈 문자열) */
+function foodIn(t) {
+  let found = '';
+  for (const w of FOOD_WORDS) {
+    if (t.indexOf(w) >= 0 && w.length > found.length) found = w;
+  }
+  return found;
+}
+
+/* 시간대·식단·체중·주기 + 직전 대화 + 추천 메뉴를 한 덩어리로 */
+function chatContext(t) {
+  const c = nudgeContext();
+  const cycle = cycleDayFor(todayStr());
+  const cycleLabel = cycle ? `${CYCLE_PHASES[phaseKeyFor(cycle.day, cycle.len)].label} ${cycle.day}일차` : '';
+  const idea = suggestMenus(c);
+  const josaPairs = { '은': ['은', '는'], '는': ['은', '는'], '이': ['이', '가'], '가': ['이', '가'],
+    '을': ['을', '를'], '를': ['을', '를'], '과': ['과', '와'], '와': ['과', '와'], '로': ['으로', '로'] };
+  const us = chatStore().messages.filter(m => m.role === 'user');
+  const repeat = us.length >= 2 && String(us[us.length - 1].text).trim() === String(us[us.length - 2].text).trim();
+  const askedMeal = ['아침', '점심', '저녁', '야식', '간식'].find(w => t.indexOf(w) >= 0);
+  return Object.assign(c, {
+    text: t,
+    food: foodIn(t),
+    hit: '',
+    main: idea.main,
+    alt: idea.alt,
+    carbMenu: c.carbMeal ? menuShort(c.carbMeal.menu) : '',
+    kg: c.weightUp ? c.weightUp.delta.toFixed(1) : '0.5',
+    n: (c.meals || []).length,
+    when: askedMeal || WHEN_WORD[c.phase] || '저녁',
+    cycleLabel,
+    josaPairs,
+    repeat,
+    turns: us.filter(m => localYmdOf(m.at) === todayStr()).length,
+    lastThem: lastThemMsg(),
+    lastUser: lastUserMsg()
+  });
+}
+
+/* {main:를} 같은 토큰을 실제 값으로 — 조사는 받침에 맞춰 붙인다 */
+function fillReply(line, c) {
+  return String(line == null ? '' : line).replace(/\{(\w+)(?::([은는이가을를과와로]))?\}/g, (m, key, j) => {
+    let v;
+    if (key === 'hit') v = c.hit || c.food || '그거';
+    else if (key === 'food') v = c.food || c.hit || '그거';
+    else v = c[key];
+    if (v == null || v === '') return '';
+    if (!j) return String(v);
+    const p = (c.josaPairs && c.josaPairs[j]) || ['', ''];
+    return josa(String(v), p[0], p[1]);
+  });
+}
+
+/* 최근 답장 10개와 최근 8개 문장 틀을 피해서 한 줄 고르기 (토큰만 바뀐 같은 문장도 반복으로 본다) */
+let recentTemplates = [];
+function pickChatLine(pool, c, avoidN = 10) {
+  const avoid = recentThemTexts(avoidN);
+  const last = chatStore().lastReply;
+  if (last && avoid.indexOf(last) < 0) avoid.push(last);
+  const src = (pool || []).filter(l => recentTemplates.indexOf(l) < 0);
+  const from = src.length ? src : (pool || []);
+  const filled = from
+    .map(l => ({ l, t: fillReply(l, c) }))
+    .filter(x => x.t && x.t.indexOf('{') < 0);
+  const fresh = filled.filter(x => !avoid.some(a => a === x.t || a.indexOf(x.t) === 0 || x.t.indexOf(a) === 0));
+  const list = fresh.length ? fresh : filled;
+  if (!list.length) return '';
+  const pick = list[Math.floor(Math.random() * list.length)];
+  recentTemplates.push(pick.l);
+  if (recentTemplates.length > 8) recentTemplates.shift();
+  return pick.t;
+}
+
+/* 가끔 끝에 되묻기를 붙인다 (이미 물음표가 있으면 안 붙임) */
+function withTail(text, c) {
+  if (!text || text.indexOf('?') >= 0) return text;
+  if (Math.random() >= (c.turns >= 5 ? 0.55 : 0.4)) return text;
+  const avoid = recentThemTexts(4);
+  const tails = REPLY_TAILS.map(x => fillReply(x, c))
+    .filter(x => x.indexOf('{') < 0 && !avoid.some(a => a.indexOf(x.replace(/[?.]$/, '')) >= 0));
+  if (!tails.length) return text;
+  const tail = tails[Math.floor(Math.random() * tails.length)];
+  if (text.length + tail.length > 130) return text;
+  const joiner = /[.!?~]$/.test(text) ? ' ' : '. ';
+  return text + joiner + tail;
+}
+
+/* 짧은 추임새 판정 */
+function echoKeyOf(text) {
+  const s = String(text || '').replace(/[\s.,!?~…"'()]/g, '');
+  if (!s || s.length > 8) return null;
+  if (/^[ㅋㅎ]+$/.test(s)) return 'laugh';
+  if (/^[ㅠㅜ]+$/.test(s)) return 'sigh';
+  if (/^[ㅋㅎㅠㅜ]+$/.test(s)) return 'sigh';
+  if (/^(응|어|네|그래|맞아)+$/.test(s)) return 'yes';
+  for (const set of ECHO_SETS) {
+    for (const w of set.words) {
+      if (s === w.replace(/\s/g, '')) return set.key;
+    }
+  }
+  return null;
+}
+
+/* 추임새 → 직전 주제에 이어 붙이는 대꾸 */
+function echoReply(t, c) {
+  const key = echoKeyOf(t);
+  if (!key) return null;
+  const prev = c.lastThem;
+  if (!prev || !prev.text) return null;
+  const streak = echoStreak();
+  let pool;
+  let tag = 'echo-' + key;
+  if (streak >= 2) {
+    pool = ECHO_DEEP[key] || ECHO_DEEP.any;
+    tag = 'echo-deep';
+  } else if (key === 'idk') {
+    pool = ECHO_IDK;
+  } else if (key === 'laugh') {
+    pool = ECHO_LAUGH;
+  } else if (key === 'sigh') {
+    pool = ECHO_SIGH;
+  } else if (key === 'tired') {
+    pool = ECHO_TIRED;
+  } else if (key === 'thanks') {
+    pool = ECHO_THANKS;
+  } else {
+    const topic = lastTopicMsg() || prev;
+    const fu = FOLLOW_UP[topic.tag] || FOLLOW_UP.generic;
+    if (key === 'yes') pool = fu.yes || fu.any;
+    else if (key === 'yet') pool = fu.yet || fu.no || fu.any;   // '아직'은 아직 안 한 쪽으로
+    else pool = fu.no || fu.any;
+  }
+  const text = withTail(pickChatLine(pool, c, 8), c);
+  if (!text) return null;
+  chatStore().lastReply = text;
+  return { text, tag };
+}
+
 function makeReply(raw) {
-  const t = String(raw || '').toLowerCase();
+  const t = String(raw || '').toLowerCase().trim();
+  const c = chatContext(t);
+  if (!t) return { text: '', tag: 'free' };
+
+  const echo = echoReply(t, c);
+  if (echo) return echo;
+
+  if (c.repeat) {
+    const rp = pickChatLine(REPLY_REPEAT, c);
+    if (rp) {
+      const text = withTail(rp, c);
+      chatStore().lastReply = text;
+      return { text, tag: 'repeat' };
+    }
+  }
+
   let best = null;
   let bestScore = 0;
   let bestHit = '';
@@ -2429,21 +3229,13 @@ function makeReply(raw) {
     }
     if (score > bestScore) { best = rule; bestScore = score; bestHit = hit; }
   }
-  const pool = best ? best.lines : REPLY_FALLBACK;
-  const avoid = chatStore().lastReply;
-  const filtered = pool.filter(l => l !== avoid);
-  const list = filtered.length ? filtered : pool;
-  const picked = list[Math.floor(Math.random() * list.length)];
-  let out = picked;
-  if (bestHit) {
-    out = out.replace(/\{hit는\}/g, josa(bestHit, '은', '는'))
-      .replace(/\{hit가\}/g, josa(bestHit, '이', '가'))
-      .replace(/\{hit\}/g, bestHit);
-  } else {
-    out = out.replace(/\{hit[가는]*\}/g, '그거');
-  }
-  chatStore().lastReply = out;
-  return { text: out, tag: best ? best.key : 'free' };
+  c.hit = bestHit;
+  const pool = best
+    ? (typeof best.lines === 'function' ? best.lines(t, c) : best.lines)
+    : REPLY_FALLBACK(t, c);
+  const text = withTail(pickChatLine(pool, c), c);
+  chatStore().lastReply = text;
+  return { text, tag: best ? best.key : 'free' };
 }
 
 function sendChat(raw) {
