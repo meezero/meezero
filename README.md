@@ -53,7 +53,7 @@ GitHub Pages처럼 하위 경로(`/pixel-office/`)에서 열려도 되도록 모
 - `verify_live.py` — 배포된 실사이트 검수
 - `verify_sw_freshness.py` — 캐시 버전 엇갈림 회귀 검수(같은 VERSION 에서 app.js 만 바뀌었을 때 최신본 실행·오프라인 fallback·v8→v9 업그레이드 경로)
 - `verify_nudge.py` — 책상 앞 캐릭터 팩폭 말풍선·Diet 1:1 대화 검수(상황별 잔소리 엔진·반박 의도 분류·말풍선 위치와 오브제 가림 여부·390/320 스크린샷)
-- `verify_chat.py` — 대꾸 엔진 실전 시나리오 검수(연속 턴·짧은 추임새·메뉴 추천·탄수 유혹·실제 식단/체중/주기 반영·중복 회피), 스크린샷 `live_chat_*.png`
+- `verify_chat.py` — 대꾸 엔진 실전 시나리오 검수(연속 턴·짧은 추임새·메뉴 추천·탄수 유혹·실제 식단/체중/주기 반영·중복 회피), 스크린샷 `chat_engine_390.png`·`chat_engine_320.png`, 실사이트 대화 화면은 `shoot_live_chat.py`(`live_chat_390.png`·`live_chat_full_390.png`)
 
 ## 기능
 
