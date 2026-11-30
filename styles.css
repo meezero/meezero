@@ -57,6 +57,9 @@
   --topbar-h: 54px;
   --dock-h: 64px;
   --shadow-hard: 0 4px 0 rgba(0, 0, 0, .35);
+  /* iOS 가상 키보드 — app.js 가 visualViewport 로 채운다 */
+  --kb-h: 0px;
+  --vvh: 100dvh;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -532,6 +535,27 @@ button { font-family: inherit; }
 }
 .dock-btn.active svg { filter: drop-shadow(0 0 3px rgba(217, 167, 96, .5)); }
 .dock-btn:active { transform: translateY(1px); }
+
+/* ===== iOS 가상 키보드 =====
+   키보드가 올라온 동안(body.kb-open) 하단 독은 자리를 비우고,
+   보드·모달은 키보드가 덮는 높이(--kb-h)만큼 줄여 키보드 위에 앉힌다. */
+body.kb-open .dock { display: none; }
+body.kb-open .panel {
+  bottom: var(--kb-h);
+  padding-bottom: 6px;
+  overflow: hidden;
+}
+body.kb-open .panel-card { max-height: 100%; }
+body.kb-open .panel-body { padding-bottom: 18px; }
+body.kb-open .modal {
+  inset: 0 0 auto;
+  height: var(--vvh);
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 8px;
+}
+body.kb-open .modal-card { max-height: 100%; }
+body.kb-open .toast { bottom: calc(var(--kb-h) + 12px); }
 
 /* ===== 패널 ===== */
 .panel {

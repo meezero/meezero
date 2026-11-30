@@ -371,6 +371,192 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* =========================================================
+   iOS 가상 키보드 — 하단 독·보드가 입력창을 덮지 않게
+   ---------------------------------------------------------
+   아이폰에서 입력창을 누르면 키보드가 올라오고 가시 영역(visualViewport)이
+   짧아진다. 그런데 100dvh 로 잡아 둔 .app 은 키보드 위로 밀려 올라와
+   하단 독이 입력창 자리를 덮었다(2026-11-30 제보). 그래서
+     · 키보드가 올라온 동안 body.kb-open → 독을 숨기고
+     · 키보드가 덮는 높이(--kb-h)만큼 보드·모달을 키보드 위로 줄이고
+     · 포커스된 입력창을 가시 영역 가운데로 스크롤한다.
+   입력창 사이를 옮겨 다닐 때 독이 깜빡이지 않도록 닫기는 120ms 늦춘다.
+   데스크톱·하드웨어 키보드처럼 실제 키보드가 안 올라오면 280ms 뒤 독을 되살린다.
+   ========================================================= */
+(() => {
+  const root = document.documentElement;
+  const body = document.body;
+  const vv = window.visualViewport;
+  const TEXT_TYPES = new Set(['text', 'search', 'url', 'email', 'number', 'password', 'tel', '']);
+  let focusSeq = 0;
+  let closeTimer = 0;
+  let graceTimer = 0;
+  let kbSeen = false;              // 이번 포커스에서 키보드가 실제로 올라온 적이 있는지
+  let baselineH = window.innerHeight;
+
+  /* 키보드를 부르는 입력창만 취급 (select·date·checkbox·file 은 키보드가 아님) */
+  function isField(el) {
+    if (!el || !el.tagName || el.disabled || el.readOnly) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName !== 'INPUT') return false;
+    return TEXT_TYPES.has((el.getAttribute('type') || '').toLowerCase());
+  }
+
+  function viewport() {
+    const height = vv ? vv.height : window.innerHeight;
+    const top = vv ? vv.offsetTop : 0;
+    return { height: Math.round(height), top: Math.round(top) };
+  }
+
+  /* 키보드가 덮는 높이 = 화면 높이 - 가시 영역(높이+위쪽 오프셋)
+     안드로이드처럼 레이아웃 뷰포트가 같이 줄어드는 경우엔 0 이 된다. */
+  function syncViewport() {
+    const v = viewport();
+    const overlap = Math.max(0, Math.round(window.innerHeight - (v.height + v.top)));
+    root.style.setProperty('--kb-h', overlap + 'px');
+    root.style.setProperty('--vvh', v.height + 'px');
+    /* 입력창에 포커스가 없을 때의 화면 높이를 기준으로 잡아 둔다 (회전 대응) */
+    if (!isField(document.activeElement)) baselineH = window.innerHeight;
+    return overlap;
+  }
+
+  /* 키보드가 실제로 올라온 상태인가 — 가시 영역이 줄었거나(아이폰),
+     레이아웃 뷰포트까지 함께 줄었을 때(안드로이드 resizes-content) */
+  function keyboardUp() {
+    const v = viewport();
+    const overlap = Math.max(0, Math.round(window.innerHeight - (v.height + v.top)));
+    return overlap > 0 || baselineH - window.innerHeight > 80;
+  }
+
+  function scrollParent(el) {
+    let node = el.parentElement;
+    while (node && node !== body) {
+      const st = getComputedStyle(node);
+      if (/(auto|scroll)/.test(st.overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  /* 입력창이 가시 영역 안에 없으면 감싸는 스크롤 영역을 움직여 가운데로 */
+  function keepFieldVisible(el, smooth = true) {
+    if (!el || !el.isConnected) return;
+    const v = viewport();
+    const pad = 10;
+    const bandTop = v.top + pad;
+    const bandBottom = v.top + v.height - pad;
+    const rect = el.getBoundingClientRect();
+    if (rect.top >= bandTop && rect.bottom <= bandBottom) return;
+
+    const scroller = scrollParent(el);
+    if (!scroller) {
+      el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+      return;
+    }
+    const sr = scroller.getBoundingClientRect();
+    const visibleTop = Math.max(sr.top, bandTop);
+    const visibleBottom = Math.min(sr.bottom, bandBottom);
+    const room = visibleBottom - visibleTop;
+    const delta = (rect.height >= room || rect.top < visibleTop)
+      ? rect.top - visibleTop
+      : (rect.top + rect.height / 2) - (visibleTop + room / 2);
+    if (Math.abs(delta) < 2) return;
+    scroller.scrollBy({ top: delta, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  /* 키보드 애니메이션(약 120ms → 320ms → 520ms)에 맞춰 몇 번 더 맞춘다 */
+  function settle(el) {
+    const my = ++focusSeq;
+    [120, 320, 520].forEach((ms) => setTimeout(() => {
+      if (my !== focusSeq) return;
+      syncViewport();
+      keepFieldVisible(el);
+    }, ms));
+  }
+
+  function openKeyboard(el) {
+    clearTimeout(closeTimer);
+    clearTimeout(graceTimer);
+    closeTimer = 0;
+    const pinned = pinnedLog();
+    body.classList.add('kb-open');
+    syncViewport();
+    kbSeen = keyboardUp();
+    settle(el);
+    repin(pinned);
+    /* 실제 키보드가 끝내 안 올라오는 환경(데스크톱·하드웨어 키보드)이면 독을 되살린다 */
+    graceTimer = setTimeout(() => {
+      if (!kbSeen && isField(document.activeElement)) closeKeyboard();
+    }, 280);
+  }
+
+  function closeKeyboard() {
+    focusSeq += 1;
+    clearTimeout(closeTimer);
+    clearTimeout(graceTimer);
+    kbSeen = false;
+    const pinned = pinnedLog();
+    body.classList.remove('kb-open');
+    syncViewport();
+    repin(pinned);
+  }
+
+  /* 키보드 여닫기로 보드 높이가 바뀌면 대화 로그가 마지막 말풍선에서 떨어진다.
+     바닥을 보고 있던 경우에만 다시 맨 아래로 붙인다. */
+  function pinnedLog() {
+    const log = document.getElementById('chatLog');
+    if (!log) return null;
+    return log.scrollHeight - log.scrollTop - log.clientHeight < 24 ? log : null;
+  }
+
+  function repin(log) {
+    if (!log || !log.isConnected) return;
+    [0, 140, 360].forEach((ms) => setTimeout(() => {
+      if (log.isConnected) log.scrollTop = log.scrollHeight;
+    }, ms));
+  }
+
+  document.addEventListener('focusin', (e) => {
+    if (isField(e.target)) openKeyboard(e.target);
+  });
+
+  document.addEventListener('focusout', (e) => {
+    if (!isField(e.target)) return;
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
+      if (isField(document.activeElement)) return; // 다음 입력창으로 옮긴 경우
+      closeKeyboard();
+    }, 120);
+  });
+
+  function onViewportChange() {
+    syncViewport();
+    const el = document.activeElement;
+    if (!isField(el)) return;
+    const open = body.classList.contains('kb-open');
+    const up = keyboardUp();
+    if (up) kbSeen = true;                                  // 키보드가 늦게 올라와도 다시 켠다
+    if (up && !open) {
+      clearTimeout(graceTimer);
+      body.classList.add('kb-open');
+      keepFieldVisible(el, false);
+    } else if (!up && open && kbSeen) {
+      closeKeyboard();                                      // 키보드가 내려감 → 독 복귀
+    } else if (up && open) {
+      keepFieldVisible(el, false);
+    }
+  }
+
+  if (vv) {
+    vv.addEventListener('resize', onViewportChange);
+    vv.addEventListener('scroll', onViewportChange);
+  }
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('orientationchange', () => setTimeout(onViewportChange, 250));
+
+  syncViewport();
+})();
+
+/* =========================================================
    1. 해야 할 일 + 장보기 (한 보드, 두 서브탭)
    ========================================================= */
 let todoFilter = 'all';
