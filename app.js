@@ -2567,7 +2567,7 @@ const REPLY_RULES = [
         '이 시기엔 식욕 커지는 거 알아. 그래서 메뉴를 미리 정해 두는 거야',
         '단 거 대신 {main:를} 미리 담아 둬. 그러면 덜 당겨'
       ];
-      if (c.cycleLabel) base.push('지금 ' + c.cycleLabel + '이야. 단 거 대신 {main:를} 담아 둬');
+      if (c.cycleLabel) base.push('지금 ' + c.cycleLabel + '. 단 거 대신 {main:를} 담아 둬');
       return base;
     }
   },
