@@ -2956,7 +2956,7 @@ const ECHO_LAUGH = [
   'ㅋㅋ 넘어가려는 거 다 보여. 기록은?'
 ];
 const ECHO_SIGH = [
-  'ㅠ 하지 마. {main}이라도 담아. 먹고 나면 기분 낫다',
+  'ㅠ 하지 마. {main:이라도} 담아. 먹고 나면 기분 낫다',
   '울지 말고. 오늘 기록 아직 안 끝났어',
   '그 표정이면 단 거 당기는 거지. 물부터',
   'ㅠㅠ 보여도 밥은 안 된다. 대신 고기'
@@ -3076,7 +3076,8 @@ function chatContext(t) {
   const cycleLabel = cycle ? `${CYCLE_PHASES[phaseKeyFor(cycle.day, cycle.len)].label} ${cycle.day}일차` : '';
   const idea = suggestMenus(c);
   const josaPairs = { '은': ['은', '는'], '는': ['은', '는'], '이': ['이', '가'], '가': ['이', '가'],
-    '을': ['을', '를'], '를': ['을', '를'], '과': ['과', '와'], '와': ['과', '와'], '로': ['으로', '로'] };
+    '을': ['을', '를'], '를': ['을', '를'], '과': ['과', '와'], '와': ['과', '와'], '로': ['으로', '로'],
+    '이라도': ['이라도', '라도'] };
   const us = chatStore().messages.filter(m => m.role === 'user');
   const repeat = us.length >= 2 && String(us[us.length - 1].text).trim() === String(us[us.length - 2].text).trim();
   const askedMeal = ['아침', '점심', '저녁', '야식', '간식'].find(w => t.indexOf(w) >= 0);
@@ -3101,7 +3102,7 @@ function chatContext(t) {
 
 /* {main:를} 같은 토큰을 실제 값으로 — 조사는 받침에 맞춰 붙인다 */
 function fillReply(line, c) {
-  return String(line == null ? '' : line).replace(/\{(\w+)(?::([은는이가을를과와로]))?\}/g, (m, key, j) => {
+  return String(line == null ? '' : line).replace(/\{(\w+)(?::([은는이가을를과와로]|이라도))?\}/g, (m, key, j) => {
     let v;
     if (key === 'hit') v = c.hit || c.food || '그거';
     else if (key === 'food') v = c.food || c.hit || '그거';
@@ -3138,8 +3139,10 @@ function withTail(text, c) {
   if (!text || text.indexOf('?') >= 0) return text;
   if (Math.random() >= (c.turns >= 5 ? 0.55 : 0.4)) return text;
   const avoid = recentThemTexts(4);
+  const KEYS = ['물', '메뉴판', '기록', '배고', '아침', '점심', '저녁', '야식', '한 줄', '뽑아', '마실', '대신'];
   const tails = REPLY_TAILS.map(x => fillReply(x, c))
-    .filter(x => x.indexOf('{') < 0 && !avoid.some(a => a.indexOf(x.replace(/[?.]$/, '')) >= 0));
+    .filter(x => x.indexOf('{') < 0 && !avoid.some(a => a.indexOf(x.replace(/[?.]$/, '')) >= 0))
+    .filter(x => !KEYS.some(k => text.indexOf(k) >= 0 && x.indexOf(k) >= 0));
   if (!tails.length) return text;
   const tail = tails[Math.floor(Math.random() * tails.length)];
   if (text.length + tail.length > 130) return text;
